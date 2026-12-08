@@ -78,5 +78,6 @@ Pontos, baú e resgate só dá para provar com uma conta logada na Twitch/Kick.
 
 ## Riscos
 
-Tocar lives escondidas para juntar pontos vai contra os termos da Twitch e da Kick, e várias contas com
-automação podem ir contra as regras do PokeIdle. O risco às contas é de quem usa.
+Tocar lives escondidas para juntar pontos vai contra os termos da Twitch e da Kick. O PokeIdle permite
+automação e até 4 contas por pessoa; passar disso, ou usar VPN, pode dar ban (veja os
+[termos do jogo](https://pokeidle.io/terms)). O risco às contas é de quem usa.
