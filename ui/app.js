@@ -100,9 +100,9 @@ function renderTabs() {
   t.hidden = !show;
   if (!show) return;
   const cur = S.focus || (on.find((a) => a.id === tabActive) || on[0] || {}).id;
-  t.replaceChildren(...on.map((a, i) => h('button', { class: a.id === cur ? 'on' : '', title: `Ctrl+${i + 1}`,
+  t.replaceChildren(...[...on.map((a, i) => h('button', { class: a.id === cur ? 'on' : '', title: `Ctrl+${i + 1}`,
     onclick: () => { if (S.focus) act('focus', a.id); else { tabActive = a.id; render(); } } }, a.name)),
-  S.focus ? h('button', { class: 'ghost', onclick: () => act('focus', S.focus) }, '⤡ ver todas') : null);
+  S.focus ? h('button', { class: 'ghost', onclick: () => act('focus', S.focus) }, '⤡ ver todas') : null].filter(Boolean)); // um null aqui vira o texto "null" na tela
 }
 
 function badgeRestock(a) {
