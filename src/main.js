@@ -25,6 +25,7 @@ let lives = null;
 let watch = null;
 let premium = null; // MultiIdleVerse Premium (src/premium.js)
 let tray = null;
+let updater = null; // download da versão nova (src/updater.js); null quando rodando do código
 let quitting = false;
 const clickLog = []; // só no diagnóstico
 const notifyLog = []; // avisos mostrados (o autoteste confere aqui)
@@ -164,7 +165,7 @@ function state() {
     tray: { closeToTray: c.tray.closeToTray, startWithWindows: c.tray.startWithWindows, packaged: app.isPackaged },
     idle: c.idle,
     light: c.light,
-    update,
+    update: update && update.version && updater ? { ...update, ...updater.status() } : update,
     version: app.getVersion(),
     premium: premium ? premium.state() : null,
   };
@@ -371,7 +372,11 @@ const actions = {
     fs.writeFileSync(out.filePath, '\ufeff' + lines.join('\r\n'));
     return out.filePath;
   },
-  openUpdate() { if (update && update.url) shell.openExternal(update.url); },
+  openUpdate() {
+    if (updater && updater.status() && updater.status().ready) { quitting = true; updater.install(); return; }
+    if (update && update.url) shell.openExternal(update.url);
+  },
+  openGameSite() { if (!SELFTEST) shell.openExternal('https://pokeidle.io/app'); },
   checkUpdate() { return checkUpdate(true); },
 };
 
@@ -386,9 +391,32 @@ function notify(title, body, id) {
   setTimeout(() => shownNotes.delete(n), 10 * 60 * 1000);
   n.show();
 }
-// Versão nova: confere a última release no GitHub (o deck só avisa; instalar é com você).
+// Versão nova: confere a última release no GitHub. No app instalado, baixa sozinho (src/updater.js).
 const RELEASES = 'https://api.github.com/repos/multiidleverse/pokeidle-deck-rf/releases/latest';
 let update = null; // { version, url } | { error }
+let alerted = null; // versão já avisada
+function alertUpdate() {
+  if (!update || !update.version || alerted === update.version) return;
+  const s = updater && updater.status();
+  if (s && s.downloading) return;
+  alerted = update.version;
+  watch.alert('update', null, `Versão nova do deck: ${update.version}`, s && s.ready
+    ? 'Clique em "Reiniciar para atualizar" na barra do deck. Se preferir, ela entra quando você sair do app.'
+    : 'Clique em "Atualizar" na barra do deck para baixar o instalador.');
+}
+function setupUpdater() {
+  const test = !app.isPackaged && process.env.DECK_UPDATE_FEED; // o autoteste aponta para um servidor local
+  if (!test && (!app.isPackaged || SELFTEST)) return null;
+  const { autoUpdater } = require('electron-updater');
+  if (test) {
+    const yml = path.join(app.getPath('userData'), 'update-teste.yml');
+    fs.writeFileSync(yml, `provider: generic\nurl: ${test}\nupdaterCacheDirName: pokeidle-deck-selftest-updater\n`);
+    autoUpdater.updateConfigPath = yml;
+    autoUpdater.forceDevUpdateConfig = true;
+    autoUpdater.autoInstallOnAppQuit = false;
+  }
+  return require('./updater').create({ autoUpdater, onChange: () => { alertUpdate(); pushState(); } });
+}
 const newer = (a, b) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function checkUpdate(manual) {
   try {
@@ -398,9 +426,9 @@ async function checkUpdate(manual) {
     const j = await r.json();
     const v = String(j.tag_name || '').replace(/^v/, '');
     if (/^\d+\.\d+\.\d+$/.test(v) && newer(v, app.getVersion())) {
-      const first = !update || update.version !== v;
       update = { version: v, url: j.html_url };
-      if (first) watch.alert('update', null, `Versão nova do deck: ${v}`, 'Clique em "Atualizar" na barra do deck para baixar o instalador.');
+      if (updater) updater.download(); // não espera: o andamento chega pelo onChange
+      alertUpdate();
     } else update = { current: true, checked: Date.now() };
   } catch (e) { update = { error: 'sem internet ou GitHub fora' }; }
   pushState();
@@ -561,6 +589,8 @@ app.whenReady().then(() => {
   watch = require('./watch').create({ config, dataDir: app.getPath('userData'), views, accounts: () => config.data.accounts, nameOf, notify,
     reload: (id) => actions.reload(id), fast: !!process.env.DECK_FAST });
   setInterval(() => watch.tick(), 5000);
+  // sem atualizador o deck funciona do mesmo jeito, só volta a oferecer o link
+  try { updater = setupUpdater(); } catch (e) { console.error('atualização automática desligada:', e); }
   if (!SELFTEST || process.env.DECK_RELEASES) { setTimeout(() => checkUpdate(false), 15000); setInterval(() => checkUpdate(false), 6 * 3600 * 1000); }
   lives = require('./lives').create({ config, partitionOf, prepareSession, accounts: () => config.data.accounts, pushState,
     alert: (kind, id, title, body) => watch.alert(kind, id, title, body) });

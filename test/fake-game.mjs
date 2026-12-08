@@ -1,7 +1,10 @@
 // Um PokeIdle de mentira: página com socket, catálogo de itens e Market que responde ao `shop.buy`.
 // Serve para o autoteste provar a recompra, o relatório, o eco e a lista de streamers sem conta real.
+import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
+
+const setup = randomBytes(200 * 1024); // muda a cada rodada, para o download não vir do cache
 
 const ITEMS = { items: [
   { id: 202, name: 'Ultra Potion', category: 'heal', npcPrice: 40, healAmount: 400 },
@@ -53,6 +56,26 @@ export function start(port = 0) {
     if (req.url.startsWith('/app')) { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(PAGE); return; }
     if (req.url.startsWith('/assets/items.json')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(ITEMS)); return; }
     if (req.url.startsWith('/emit')) { const ok = emit(new URL(req.url, 'http://x').searchParams); res.writeHead(ok ? 200 : 404); res.end(String(ok)); return; }
+    // feed da atualização automática: um "instalador" falso com o sha512 certo (o autoteste não instala)
+    if (req.url.startsWith('/feed/')) {
+      const exe = 'PokeIdle-Deck-RF-Setup-9.9.9.exe';
+      if (req.url.startsWith('/feed/latest.yml')) {
+        const sha = createHash('sha512').update(setup).digest('base64');
+        res.writeHead(200, { 'Content-Type': 'text/yaml' });
+        res.end(`version: 9.9.9
+files:
+  - url: ${exe}
+    sha512: ${sha}
+    size: ${setup.length}
+path: ${exe}
+sha512: ${sha}
+releaseDate: '2026-12-08T00:00:00.000Z'
+`);
+        return;
+      }
+      if (req.url.startsWith(`/feed/${exe}`) && !req.url.includes('.blockmap')) { res.writeHead(200, { 'Content-Length': setup.length }); res.end(setup); return; }
+      res.writeHead(404); res.end(); return;
+    }
     if (req.url.startsWith('/releases')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ tag_name: 'v9.9.9', html_url: 'https://example.invalid/v9.9.9' })); return; }
     if (req.url.startsWith('/buys')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(buys)); return; }
     res.writeHead(404); res.end();

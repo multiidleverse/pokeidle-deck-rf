@@ -33,7 +33,11 @@ function h(tag, attrs, ...kids) {
 const act = (name, ...args) => window.deck.act(name, ...args);
 
 // ───────────────────────── barra ─────────────────────────
-$('#add').onclick = async () => { const r = await act('add'); if (typeof r === 'string' && r.startsWith('máximo')) alert(r); };
+$('#add').onclick = async () => {
+  const r = await act('add');
+  if (typeof r !== 'string') return;
+  if (r.startsWith('máximo')) alert(r); else openFirstAccess(r);
+};
 for (const b of document.querySelectorAll('#layouts button')) b.onclick = () => act('layout', b.dataset.layout);
 $('#echo').onclick = () => act('setEcho', !S.echo);
 $('#ultra').onclick = () => act('setUltra', !S.ultra);
@@ -57,8 +61,14 @@ function renderBar() {
   $('#openLives').classList.add('toggle');
   $('#add').disabled = S.accounts.length >= 4;
   const on = S.accounts.filter((a) => a.enabled);
-  $('#update').hidden = !(S.update && S.update.version);
-  if (S.update && S.update.version) $('#update').textContent = `⬆ Atualizar (${S.update.version})`;
+  const u = S.update && S.update.version ? S.update : null;
+  $('#update').hidden = !u;
+  if (u) {
+    $('#update').textContent = u.ready ? `⟳ Reiniciar para atualizar (${u.version})`
+      : u.downloading ? `⬇ Baixando ${u.version}… ${u.percent}%` : `⬆ Atualizar (${u.version})`;
+    $('#update').title = u.ready ? 'Fecha o deck, instala a versão nova e abre de novo'
+      : u.downloading ? 'Baixando. Se travar, o clique abre a página da versão no GitHub' : 'Abre a página da versão nova no GitHub';
+  }
   $('#muteAll').textContent = on.length && on.every((a) => a.muted) ? '🔊 Todas' : '🔇 Todas';
   const off = $('#off');
   off.replaceChildren(...S.accounts.filter((a) => !a.enabled).map((a) =>
@@ -479,6 +489,19 @@ function openCentral() {
   });
 }
 
+// ───────── primeiro acesso ─────────
+function openFirstAccess(id) {
+  openPanel('Como você entra no PokeIdle?', (body) => {
+    body.replaceChildren(
+      h('div', { class: 'box' }, h('h3', {}, 'Usuário e senha, ou Discord'),
+        h('div', { class: 'row muted' }, 'Entre direto na tela do jogo. Se ainda não tem conta, crie por lá.'),
+        h('div', { class: 'row' }, h('button', { class: 'primary', id: 'accessDirect', onclick: closePanel }, 'Ir para o jogo'))),
+      h('div', { class: 'box' }, h('h3', {}, 'Google'),
+        h('div', { class: 'row muted' }, 'O Google não deixa entrar de dentro de um app. Você entra no seu navegador e traz o login para cá, em 4 passos.'),
+        h('div', { class: 'row' }, h('button', { id: 'accessGoogle', onclick: () => openImport(id) }, 'Ver o passo a passo'))));
+  });
+}
+
 // ───────── importar sessão ─────────
 const SNIPPET = "copy(JSON.stringify({ sessao: localStorage.getItem('sessao'), dispositivo: localStorage.getItem('id-dispositivo') }))";
 function openImport(id) {
@@ -489,12 +512,12 @@ function openImport(id) {
     body.replaceChildren(
       h('div', { class: 'box' }, h('h3', {}, 'Para contas que entram pelo Google'),
         h('ol', {},
-          h('li', {}, 'No seu navegador normal (Chrome/Edge), entre no ', h('b', {}, 'pokeidle.io'), ' pelo Google, como sempre.'),
-          h('li', {}, 'Com o jogo aberto, aperte ', h('b', {}, 'F12'), ' e vá na aba ', h('b', {}, 'Console'), '.'),
-          h('li', {}, 'Cole o comando abaixo e aperte Enter. (Se o Chrome pedir, digite ', h('b', {}, 'allow pasting'), ' antes.) Ele copia o seu login.'),
-          h('li', {}, 'Cole aqui embaixo e clique em Importar. Depois feche o jogo nesse navegador, para as duas conexões não brigarem.')),
-        h('div', { class: 'row' }, h('input', { type: 'text', value: SNIPPET, readonly: true, style: 'flex:1;font-family:Consolas,monospace', onfocus: (e) => e.target.select() }),
-          h('button', { onclick: () => navigator.clipboard.writeText(SNIPPET).then(() => { msg.textContent = 'Comando copiado.'; }) }, 'Copiar comando')),
+          h('li', {}, h('button', { onclick: () => act('openGameSite') }, 'Abrir o pokeidle.io no meu navegador'), ' e entre pelo Google, como sempre.'),
+          h('li', {}, 'Com o jogo aberto, aperte ', h('b', {}, 'F12'), ' e clique na aba ', h('b', {}, 'Console'), '.'),
+          h('li', {}, h('button', { onclick: () => navigator.clipboard.writeText(SNIPPET).then(() => { msg.textContent = 'Comando copiado.'; }) }, 'Copiar comando'),
+            ' cole no Console (Ctrl+V) e aperte Enter. Se o navegador pedir, digite ', h('b', {}, 'allow pasting'), ' antes. Isso copia o seu login.'),
+          h('li', {}, 'Volte aqui, cole no campo abaixo e clique em ', h('b', {}, 'Importar'), '. Depois feche o jogo no navegador, para as duas conexões não brigarem.')),
+        h('div', { class: 'row' }, h('input', { type: 'text', value: SNIPPET, readonly: true, title: 'O comando que o botão copia', style: 'flex:1;font-family:Consolas,monospace', onfocus: (e) => e.target.select() })),
         h('div', { class: 'muted' }, 'Isso é o seu login: não mande esse texto para ninguém. Se você sair da conta no navegador ("Sair de tudo"), a sessão importada também cai.')),
       area,
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
@@ -654,7 +677,7 @@ function openAlerts() {
     let data = null;
     const msg = h('span', { class: 'muted' });
     const upd = h('span', { class: 'muted' });
-    const updText = () => { const u = S.update; if (!u) return 'Confere sozinho ao abrir e a cada 6 h.'; if (u.version) return `Tem a ${u.version}: botão "Atualizar" na barra.`; if (u.error) return `Não deu para conferir: ${u.error}.`; return 'Você está na versão mais nova.'; };
+    const updText = () => { const u = S.update; if (!u) return 'Confere sozinho ao abrir e a cada 6 h.'; if (u.ready) return `A ${u.version} está pronta: botão "Reiniciar para atualizar" na barra.`; if (u.downloading) return `Baixando a ${u.version}… ${u.percent}%.`; if (u.version) return `Tem a ${u.version}: botão "Atualizar" na barra.`; if (u.error) return `Não deu para conferir: ${u.error}.`; return 'Você está na versão mais nova.'; };
     function draw() {
       upd.textContent = '';
       body.replaceChildren(

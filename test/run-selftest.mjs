@@ -14,7 +14,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-selftest-'));
 const fake = mode === 'game' || mode === 'ui' || mode === 'hidden' ? await start() : null;
 const env = { ...process.env, DECK_DATA_DIR: dataDir };
-if (fake) { env.DECK_GAME_URL = `http://127.0.0.1:${fake.port}/app`; env.DECK_FAKE = `http://127.0.0.1:${fake.port}`; env.DECK_FAST = '1'; if (mode === 'game') env.DECK_RELEASES = `http://127.0.0.1:${fake.port}/releases`; }
+if (fake) { env.DECK_GAME_URL = `http://127.0.0.1:${fake.port}/app`; env.DECK_FAKE = `http://127.0.0.1:${fake.port}`; env.DECK_FAST = '1'; if (mode === 'game') { env.DECK_RELEASES = `http://127.0.0.1:${fake.port}/releases`; env.DECK_UPDATE_FEED = `http://127.0.0.1:${fake.port}/feed/`; } }
 
 const child = spawn(electron, [root, `--selftest=${mode}`], { env, stdio: ['ignore', 'pipe', 'inherit'] });
 let out = '';

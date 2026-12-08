@@ -330,7 +330,26 @@ async function watchChecks(ctx, check, a, b) {
 
   // versão nova (releases do jogo falso)
   const up = await actions.checkUpdate();
-  check('aviso de versão nova', up && up.version === '9.9.9' && told('Versão nova').length === 1 && ctx.state().update.version === '9.9.9', up);
+  const ready = await until(() => ctx.state().update.ready, 20000);
+  check('aviso de versão nova', up && up.version === '9.9.9' && ready && told('Versão nova').length === 1 && ctx.state().update.version === '9.9.9', { up, state: ctx.state().update });
+  const ui = (code) => ctx.ui().webContents.executeJavaScript(code);
+  const label = await until(() => ui("(() => { const b = document.querySelector('#update'); return !b.hidden && b.textContent.includes('Reiniciar para atualizar') && b.textContent; })()"), 5000);
+  check('atualização baixada: botão de reiniciar', ready && label, label);
+  // download que falha volta a oferecer o link (sem servidor de verdade: atualizador de mentira)
+  const broken = Object.assign(new (require('events'))(), { checkForUpdates: () => Promise.reject(new Error('sem latest.yml')) });
+  const upd = require('./updater').create({ autoUpdater: broken, onChange: () => {} });
+  await upd.download();
+  check('atualização com erro fica no link', upd.status() && upd.status().failed, upd.status());
+
+  // primeiro acesso: nova conta pergunta como entra; Google leva ao passo a passo
+  const idsBefore = ctx.state().accounts.map((x) => x.id);
+  await ui("document.querySelector('#add').click()");
+  const asked = await until(() => ui("!document.querySelector('#overlay').hidden && !!document.querySelector('#accessGoogle') && !!document.querySelector('#accessDirect')"), 5000);
+  await ui("document.querySelector('#accessGoogle') && document.querySelector('#accessGoogle').click()");
+  const steps = await until(() => ui("document.querySelectorAll('#panelBody ol li').length"), 5000);
+  check('primeiro acesso: pergunta o login e mostra o passo a passo do Google', asked && steps === 4, { asked, steps });
+  await ui("document.querySelector('#panelClose').click()");
+  for (const x of ctx.state().accounts.filter((y) => !idsBefore.includes(y.id))) { actions.remove(x.id); await actions.forget(x.id); }
 
   // CSV (sem a janela de salvar)
   const csvFile = require('path').join(ctx.app.getPath('userData'), 'teste.csv');

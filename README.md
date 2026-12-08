@@ -53,7 +53,9 @@ Instalador do Windows: `npm run dist` → `dist/PokeIdle Deck RF Setup <versão>
 - **Drops raros** (Boss Token, fragmentos, TM, tickets) contados e avisados; **aviso de preço de favorito**
   do Market vira aviso do Windows.
 - **Ganhos:** gráfico do ouro líquido por dia, drops raros do dia e exportar CSV. O selo do Prey abre o Prey.
-- **Versão nova:** confere a última release no GitHub (com o repositório privado, o GitHub não responde).
+- **Versão nova:** confere a última release no GitHub; o app instalado baixa sozinho e instala ao clicar em
+  "Reiniciar para atualizar" ou ao sair.
+- **Primeiro acesso:** ao criar a conta, pergunta como você entra; para Google, mostra como trazer o login.
 - **Modo leve:** conta fora da tela pausa as animações.
 - **Em massa e atalhos:** recarregar todas (Ctrl+F5), silenciar todas, recompra ligada/desligada em todas,
   F5 recarrega a conta em foco.
@@ -72,8 +74,9 @@ Pontos, baú e resgate só dá para provar com uma conta logada na Twitch/Kick.
 ## Publicar uma versão
 
 1. Suba `version` no package.json, rode `npm test` (com o deck fechado) e `npm run dist`.
-2. Crie a release `vX.Y.Z` com o instalador **também** com o nome fixo `PokeIdle-Deck-RF-Setup.exe`: o botão
-   do site aponta para `releases/latest/download/PokeIdle-Deck-RF-Setup.exe`.
+2. Crie a release `vX.Y.Z` com quatro arquivos **do mesmo build**: `PokeIdle-Deck-RF-Setup-X.Y.Z.exe`, o
+   `.blockmap` dele e `latest.yml` (os três servem à atualização automática) e uma cópia do instalador com o
+   nome fixo `PokeIdle-Deck-RF-Setup.exe`, para onde o botão do site aponta.
 3. O site fica em `docs/` (GitHub Pages, branch master). O deck avisa quem já usa pela última release.
 
 ## Riscos
