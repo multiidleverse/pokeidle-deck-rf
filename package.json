@@ -1,0 +1,38 @@
+{
+  "name": "pokeidle-deck-rf",
+  "productName": "PokeIdle Deck RF",
+  "version": "0.4.1",
+  "description": "Até 4 contas do PokeIdle numa janela, com ganhos, avisos, eco e lives. Recompra no MultiIdleVerse Premium.",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "selftest:real": "node test/run-selftest.mjs real",
+    "selftest:player": "node test/run-selftest.mjs player",
+    "test": "node test/run-selftest.mjs game",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "rf.pokeidle.deck",
+    "productName": "PokeIdle Deck RF",
+    "files": [
+      "src/**",
+      "game/**",
+      "ui/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "ui/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "ws": "^8.23.1"
+  }
+}

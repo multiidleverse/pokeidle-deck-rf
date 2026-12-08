@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PokeIdle Deck RF — várias contas do PokeIdle numa janela só</title>
+  <meta name="description" content="App gratuito para Windows: até 4 contas do PokeIdle lado a lado, ganhos por hora, avisos de shiny e muito mais. Recompra automática no Premium. Projeto de fã, não oficial.">
+  <meta property="og:title" content="PokeIdle Deck RF">
+  <meta property="og:description" content="Até 4 contas do PokeIdle numa janela só, com recompra, ganhos e avisos.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://multiidleverse.github.io/pokeidle-deck-rf/">
+  <meta property="og:image" content="https://multiidleverse.github.io/pokeidle-deck-rf/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="pt_BR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#f0a63a">
+  <link rel="canonical" href="https://multiidleverse.github.io/pokeidle-deck-rf/">
+  <link rel="icon" href="img/icon.png">
+  <style>
+    :root {
+      --bg: #0d0f13; --bg2: #14171d; --bg3: #1b1f27; --line: #262b35; --text: #e8eaef; --dim: #9198a6;
+      --accent: #f0a63a; --accent-ink: #1a1206; --ok: #5cc8a8; --warn: #e8c35a; --bad: #e5606a; --r: 14px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+    a { color: var(--accent); }
+    img { max-width: 100%; display: block; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* topo */
+    header.top { position: sticky; top: 0; z-index: 10; background: rgba(13, 15, 19, .86); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+    header.top .wrap { display: flex; align-items: center; gap: 14px; height: 60px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .2px; color: var(--text); text-decoration: none; }
+    .brand img { width: 26px; height: 26px; }
+    .tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
+    nav.links { margin-left: auto; display: flex; gap: 22px; font-size: 14px; }
+    nav.links a { color: var(--dim); text-decoration: none; }
+    nav.links a:hover { color: var(--text); }
+    .family { font-size: 13px; color: var(--dim); text-decoration: none; border-left: 1px solid var(--line); padding-left: 14px; }
+    .family b { color: var(--text); } .family b span { color: var(--accent); }
+    .family:hover b { text-decoration: underline; }
+    @media (max-width: 560px) { .family { display: none; } }
+
+    /* hero */
+    .hero { padding: 72px 0 48px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; }
+    .hero h1 { font-size: clamp(34px, 4.4vw, 54px); line-height: 1.08; margin: 0 0 18px; letter-spacing: -1px; }
+    .hero h1 em { font-style: normal; color: var(--accent); }
+    .hero p.lead { font-size: 18px; color: var(--dim); margin: 0 0 28px; max-width: 34em; }
+    .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+    .btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 12px; font-weight: 700; font-size: 16px; text-decoration: none; border: 1px solid var(--line); color: var(--text); background: var(--bg3); transition: transform .12s, background .12s; }
+    .btn:hover { transform: translateY(-1px); background: #232833; }
+    .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; box-shadow: 0 8px 30px rgba(240, 166, 58, .25); }
+    .btn.primary:hover { background: #f7b553; }
+    .btn svg { width: 20px; height: 20px; }
+    .meta { font-size: 13px; color: var(--dim); margin-top: 12px; }
+
+    /* maquete do deck */
+    .mock { background: var(--bg2); border: 1px solid var(--line); border-radius: 16px; padding: 10px; box-shadow: 0 30px 80px rgba(0, 0, 0, .5); transform: perspective(1400px) rotateY(-6deg) rotateX(2deg); }
+    .mock .bar { display: flex; gap: 6px; align-items: center; padding: 4px 4px 10px; }
+    .mock .bar i { height: 18px; border-radius: 6px; background: var(--bg3); border: 1px solid var(--line); }
+    .mock .bar i.o { background: var(--accent); border-color: transparent; }
+    .mock .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .cell { background: #10131a; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+    .cell .h { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 10px; white-space: nowrap; overflow: hidden; }
+    .cell .h b { font-size: 11px; }
+    .cell .h .g { color: var(--accent); }
+    .pill { border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; color: var(--dim); }
+    .pill.ok { color: var(--ok); border-color: rgba(92, 200, 168, .5); }
+    .pill.w { color: var(--warn); border-color: rgba(232, 195, 90, .5); }
+    .cell .b { height: 118px; position: relative; background:
+      radial-gradient(circle at 30% 60%, rgba(92, 200, 168, .18), transparent 40%),
+      radial-gradient(circle at 70% 40%, rgba(240, 166, 58, .16), transparent 45%),
+      repeating-linear-gradient(0deg, #12161e 0 14px, #131821 14px 28px); }
+    .cell .b::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 12px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--ok) 70%, #2a2f39 70%); }
+    .cell:nth-child(2) .b::after { background: linear-gradient(90deg, var(--ok) 45%, #2a2f39 45%); }
+    .cell:nth-child(3) .b::after { background: linear-gradient(90deg, var(--warn) 25%, #2a2f39 25%); }
+    .cell:nth-child(4) .b::after { background: linear-gradient(90deg, var(--ok) 90%, #2a2f39 90%); }
+    .toast { position: absolute; right: -14px; bottom: -22px; background: #1f242e; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 12px; box-shadow: 0 16px 40px rgba(0, 0, 0, .5); transform: rotateY(6deg); }
+    .toast b { display: block; font-size: 13px; }
+    .mock-wrap { position: relative; }
+
+    /* seções */
+    section { padding: 64px 0; border-top: 1px solid var(--line); }
+    section h2 { font-size: 30px; margin: 0 0 8px; letter-spacing: -.4px; }
+    section .sub { color: var(--dim); margin: 0 0 32px; max-width: 46em; }
+    .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .f { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 20px; }
+    .f .ico { font-size: 22px; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 10px; background: var(--bg3); margin-bottom: 12px; }
+    .f h3 { margin: 0 0 6px; font-size: 17px; }
+    .f p { margin: 0; color: var(--dim); font-size: 14.5px; }
+
+    .demo { display: grid; grid-template-columns: auto 1fr; gap: 48px; align-items: center; }
+    .demo video { width: 100%; max-width: 340px; aspect-ratio: 9 / 16; border-radius: 18px; border: 1px solid var(--line); background: #000; box-shadow: 0 30px 80px rgba(0, 0, 0, .5); display: block; }
+    .demo ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; }
+    .demo li { color: var(--dim); font-size: 16px; padding-left: 30px; position: relative; }
+    .demo li b { color: var(--text); }
+    .demo li::before { content: ""; position: absolute; left: 4px; top: 9px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+
+    .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    figure { margin: 0; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+    figure img { width: 100%; height: 300px; object-fit: cover; object-position: top left; cursor: zoom-in; }
+    figcaption { padding: 12px 16px; font-size: 14px; color: var(--dim); border-top: 1px solid var(--line); }
+    figcaption b { color: var(--text); }
+
+    .steps { counter-reset: s; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 0; padding: 0; list-style: none; }
+    .steps li { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 20px 20px 20px 64px; position: relative; color: var(--dim); font-size: 15px; }
+    .steps li::before { counter-increment: s; content: counter(s); position: absolute; left: 18px; top: 18px; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 800; display: grid; place-items: center; }
+    .steps li b { color: var(--text); }
+    .note { margin-top: 18px; background: rgba(232, 195, 90, .08); border: 1px solid rgba(232, 195, 90, .35); border-radius: var(--r); padding: 14px 18px; font-size: 14.5px; }
+    code, kbd { font-family: "Cascadia Code", Consolas, monospace; font-size: .9em; background: var(--bg3); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+    pre { background: var(--bg3); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-size: 13px; }
+
+    details { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 18px; margin-bottom: 10px; }
+    details summary { cursor: pointer; font-weight: 600; }
+    details p, details ul { color: var(--dim); margin: 10px 0 0; }
+    .warn { border-color: rgba(229, 96, 106, .45); }
+
+    footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--dim); font-size: 13.5px; }
+    footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 32px; justify-content: space-between; }
+
+    .lightbox { position: fixed; inset: 0; background: rgba(0, 0, 0, .85); display: none; place-items: center; z-index: 50; padding: 24px; cursor: zoom-out; }
+    .lightbox.on { display: grid; }
+    .lightbox img { max-height: 92vh; border-radius: 10px; }
+
+    @media (max-width: 900px) {
+      .hero { grid-template-columns: 1fr; padding-top: 40px; }
+      .mock { transform: none; }
+      .features, .steps, .shots, .demo { grid-template-columns: 1fr; }
+      .demo video { margin: 0 auto; }
+      nav.links { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn { transition: none; } }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="#"><img src="img/icon.png" alt="">PokeIdle Deck RF</a>
+      <span class="tag">não oficial</span>
+      <a class="family" href="https://multiidleverse.github.io/" title="Outros produtos MultiIdleVerse">um produto <b>Multi<span>Idle</span>Verse</b></a>
+      <nav class="links">
+        <a href="https://multiidleverse.github.io/">MultiIdleVerse</a>
+        <a href="#video">Vídeo</a>
+        <a href="#recursos">Recursos</a>
+        <a href="#instalar">Instalar</a>
+        <a href="#google">Login pelo Google</a>
+        <a href="#duvidas">Dúvidas</a>
+        <a href="https://github.com/multiidleverse/pokeidle-deck-rf">Código</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="hero">
+      <div>
+        <h1>Até <em>4 contas</em> do PokeIdle numa janela só.</h1>
+        <p class="lead">Cada conta com o próprio login, lado a lado. O deck repõe poções e pokébolas sozinho, mostra quanto você ganha por hora e avisa no Windows quando aparece um shiny ou uma conta cai.</p>
+        <div class="cta">
+          <a class="btn primary" id="download" href="https://github.com/multiidleverse/pokeidle-deck-rf/releases/latest/download/PokeIdle-Deck-RF-Setup.exe">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+            Baixar para Windows
+          </a>
+          <a class="btn" href="#recursos">Ver o que faz</a>
+        </div>
+        <div class="meta" id="version">Windows 10 e 11 (64 bits) · grátis · recompra no Premium</div>
+      </div>
+      <div class="mock-wrap" aria-hidden="true">
+        <div class="mock">
+          <div class="bar"><i class="o" style="width:70px"></i><i style="width:46px"></i><i style="width:58px"></i><i style="width:40px"></i><i style="width:52px;margin-left:auto"></i></div>
+          <div class="grid">
+            <div class="cell"><div class="h"><b>Principal</b><span class="g">● 51,9 mi</span><span>📈 1,2 mi/h</span><span class="pill ok">✨ 1/2</span></div><div class="b"></div></div>
+            <div class="cell"><div class="h"><b>Alt 1</b><span class="g">● 8,4 mi</span><span>📈 640 mil/h</span><span class="pill w">Prey 0/1</span></div><div class="b"></div></div>
+            <div class="cell"><div class="h"><b>Alt 2</b><span class="g">● 2,1 mi</span><span>📈 310 mil/h</span><span class="pill w">📦 baixo</span></div><div class="b"></div></div>
+            <div class="cell"><div class="h"><b>Alt 3</b><span class="g">● 950 mil</span><span>📈 120 mil/h</span><span class="pill ok">recompra ok</span></div><div class="b"></div></div>
+          </div>
+        </div>
+        <div class="toast"><b>✨ Shiny capturado em Principal!</b>Dratini (nível 34)</div>
+      </div>
+    </div>
+  </main>
+
+  <section id="video">
+    <div class="wrap demo">
+      <video src="video/deck-30s.mp4" poster="img/video-capa.jpg" controls muted playsinline preload="none" aria-label="Vídeo de 30 segundos mostrando o PokeIdle Deck RF"></video>
+      <div>
+        <h2>Veja em 30 segundos</h2>
+        <p class="sub">Gravado com o jogo de verdade, nicks borrados.</p>
+        <ul>
+          <li><b>4 contas lado a lado</b>, cada uma com o próprio login.</li>
+          <li><b>Ganhos do dia</b>: ouro, gastos, lucro por hora e XP de cada conta.</li>
+          <li><b>Avisos do Windows</b> para shiny, drop raro e Prey.</li>
+          <li><b>Recompra automática</b> de poções, revives e pokébolas (<a href="../premium/">Premium</a>).</li>
+        </ul>
+        <div class="cta" style="margin-top:28px">
+          <a class="btn primary" href="https://github.com/multiidleverse/pokeidle-deck-rf/releases/latest/download/PokeIdle-Deck-RF-Setup.exe">Baixar para Windows</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="recursos">
+    <div class="wrap">
+      <h2>O que ele faz</h2>
+      <p class="sub">Tudo roda no seu PC: o deck abre o pokeidle.io de verdade, uma janela por conta, e só olha o que o próprio jogo mostra para você.</p>
+      <div class="features">
+        <div class="f"><div class="ico">🪟</div><h3>Até 4 contas</h3><p>Lado a lado, empilhadas ou em abas. Cada uma com login e dados separados. Ampliar, zoom, silenciar e renomear por conta.</p></div>
+        <div class="f"><div class="ico">🛒</div><h3>Recompra automática ⭐</h3><p>Repõe poções, revives e pokébolas no NPC quando o estoque baixa, com piso de ouro. Escolhe a poção de melhor custo-benefício para o seu time. Recurso do <a href="../premium/">Premium</a>: R$ 9,90 por 30 dias, por Pix.</p></div>
+        <div class="f"><div class="ico">📈</div><h3>Ganhos por hora</h3><p>Ouro e XP por hora, abates, capturas, shinies e drops raros, por conta, na sessão e no dia. Gráfico e exportação para planilha.</p></div>
+        <div class="f"><div class="ico">🔔</div><h3>Avisos do Windows</h3><p>Shiny à vista ou capturado, drop raro, preço de favorito no Market, hunt parada, estoque baixo, conta caiu. Cada aviso liga e desliga.</p></div>
+        <div class="f"><div class="ico">🔁</div><h3>Reconexão e bandeja</h3><p>Conta que perde a conexão é recarregada sozinha. Fechar a janela deixa o deck rodando perto do relógio; dá para iniciar com o Windows.</p></div>
+        <div class="f"><div class="ico">🎯</div><h3>Prey e atalhos</h3><p>Lembrete das cartelas do Prey que faltam rolar no dia. F5 recarrega a conta, Ctrl+F5 todas, Ctrl+1…4 amplia uma.</p></div>
+        <div class="f"><div class="ico">▶️</div><h3>Lives da Twitch e da Kick</h3><p>Opcional: deixa os canais oficiais do jogo tocando escondidos e mudos em cada conta, pega o baú e resgata recompensas. Leia o aviso em Dúvidas.</p></div>
+        <div class="f"><div class="ico">⚡</div><h3>ULTRA e menos animações</h3><p>Liga o modo ULTRA Economia do jogo em todas as contas de uma vez e corta as animações que rodam sem parar.</p></div>
+        <div class="f"><div class="ico">🖱️</div><h3>Eco de cliques</h3><p>Opcional: o que você clica numa conta se repete nas outras. Campos de texto nunca são repetidos.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="telas">
+    <div class="wrap">
+      <h2>Telas</h2>
+      <p class="sub">Imagens de um jogo de teste. Clique para ampliar.</p>
+      <div class="shots">
+        <figure><img src="img/ganhos.png" alt="Painel de ganhos com ouro, gastos, líquido por hora, XP, abates, capturas, shinies e drops raros por conta" loading="lazy"><figcaption><b>Ganhos</b> — sessão, dia e histórico, com o ouro líquido (descontando o que foi gasto).</figcaption></figure>
+        <figure><img src="img/avisos.png" alt="Painel de avisos com as opções de cada aviso, reconexão e bandeja" loading="lazy"><figcaption><b>Avisos</b> — escolha o que quer receber no Windows.</figcaption></figure>
+        <figure><img src="img/recompra.png" alt="Painel de recompra com poções, revives e pokébolas" loading="lazy"><figcaption><b>Recompra</b> — quanto ter de cada item e o piso de ouro.</figcaption></figure>
+        <figure><img src="img/lives.png" alt="Painel das lives da Twitch e da Kick" loading="lazy"><figcaption><b>Lives</b> — canais oficiais do jogo, por conta.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="instalar">
+    <div class="wrap">
+      <h2>Como instalar</h2>
+      <p class="sub">Leva um minuto. O instalador é só para o seu usuário do Windows e não pede senha de administrador.</p>
+      <ol class="steps">
+        <li><b>Baixe</b> o <a href="https://github.com/multiidleverse/pokeidle-deck-rf/releases/latest/download/PokeIdle-Deck-RF-Setup.exe">instalador</a> e abra o arquivo.</li>
+        <li>Se o Windows mostrar <b>"O Windows protegeu o computador"</b>, clique em <b>Mais informações → Executar assim mesmo</b>.</li>
+        <li>O deck abre sozinho. Clique em <b>+ Nova conta</b> e entre no PokeIdle como sempre.</li>
+      </ol>
+      <div class="note">Por que o Windows avisa? O instalador não tem assinatura digital paga, então o Windows não conhece o autor. O código está aberto no <a href="https://github.com/multiidleverse/pokeidle-deck-rf">GitHub</a> para quem quiser conferir. Para desinstalar: Configurações do Windows → Aplicativos → PokeIdle Deck RF.</div>
+    </div>
+  </section>
+
+  <section id="google">
+    <div class="wrap">
+      <h2>Sua conta entra pelo Google?</h2>
+      <p class="sub">O Google não deixa fazer login dentro de outros aplicativos. O deck resolve isso com o botão 🔑 <b>Importar sessão</b>, que usa o login que você já tem no navegador.</p>
+      <ol class="steps">
+        <li>No Chrome ou Edge, entre no <b>pokeidle.io</b> pelo Google como sempre.</li>
+        <li>Aperte <kbd>F12</kbd>, vá na aba <b>Console</b>, cole o comando que o deck mostra no 🔑 e aperte Enter.</li>
+        <li>Cole no deck e clique em <b>Importar</b>. Depois feche o jogo no navegador, para as duas conexões não brigarem.</li>
+      </ol>
+      <div class="note">O texto copiado é o seu login: não mande para ninguém. Ele vai direto para a conta no deck e fica só no seu PC.</div>
+    </div>
+  </section>
+
+  <section id="duvidas">
+    <div class="wrap">
+      <h2>Dúvidas</h2>
+      <details class="warn" open>
+        <summary>Tem risco para a minha conta?</summary>
+        <p>Use sabendo disto:</p>
+        <ul>
+          <li>Deixar lives tocando escondidas para juntar pontos vai contra os termos da Twitch e da Kick. Esse recurso vem desligado.</li>
+          <li>Várias contas e automação (recompra, eco de cliques) podem ir contra as regras do PokeIdle. Confira as regras do jogo antes.</li>
+          <li>O risco às contas é de quem usa. Este é um projeto de fã, sem ligação com a equipe do PokeIdle.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>Meus dados vão para algum lugar?</summary>
+        <p>Não. Logins, configuração e histórico ficam no seu PC (pasta <code>%APPDATA%\PokeIdle Deck RF</code>). O deck só conversa com o pokeidle.io, com a Twitch e a Kick (se você ligar as lives), com o GitHub, para ver se tem versão nova, e, se você assinar o Premium, com o servidor do Premium, que só recebe o e-mail da compra. Veja os <a href="../premium/termos.html">termos e a privacidade</a>.</p>
+      </details>
+      <details>
+        <summary>Como atualizo?</summary>
+        <p>Quando sair versão nova, aparece um aviso e o botão <b>⬆ Atualizar</b> na barra do deck. Baixe e instale por cima: suas contas e configurações continuam.</p>
+      </details>
+      <details>
+        <summary>Fechei a janela e ele continua aberto.</summary>
+        <p>É de propósito: o deck fica na bandeja (perto do relógio) para as contas seguirem jogando. Para sair de vez, clique com o botão direito no ícone → <b>Sair</b>. Isso muda em <b>Avisos → Fechar a janela deixa o deck rodando na bandeja</b>.</p>
+      </details>
+      <details>
+        <summary>Funciona no Mac ou no celular?</summary>
+        <p>Por enquanto só no Windows 10 e 11.</p>
+      </details>
+      <details>
+        <summary>Achei um problema ou tenho uma ideia.</summary>
+        <p>Abra uma <a href="https://github.com/multiidleverse/pokeidle-deck-rf/issues">issue no GitHub</a>.</p>
+      </details>
+    </div>
+  </section>
+
+  <footer>
+    <div class="wrap">
+      <span>PokeIdle Deck RF, um produto <a href="https://multiidleverse.github.io/">MultiIdleVerse</a> · projeto de fã, não oficial, sem ligação com o PokeIdle. Pokémon é marca de seus donos.</span>
+      <span><a href="https://github.com/multiidleverse/pokeidle-deck-rf">Código no GitHub</a> · <a href="https://github.com/multiidleverse/pokeidle-deck-rf/releases">Todas as versões</a></span>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox"><img alt=""></div>
+  <script>
+    // Versão e tamanho da última release (o GitHub responde sem login; se falhar, o link continua funcionando).
+    fetch('https://api.github.com/repos/multiidleverse/pokeidle-deck-rf/releases/latest')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!j) return;
+        const asset = (j.assets || []).find((a) => a.name === 'PokeIdle-Deck-RF-Setup.exe');
+        const mb = asset ? ` · ${Math.round(asset.size / 1048576)} MB` : '';
+        const when = new Date(j.published_at).toLocaleDateString('pt-BR');
+        document.getElementById('version').textContent = `Versão ${String(j.tag_name).replace(/^v/, '')} (${when})${mb} · Windows 10 e 11 (64 bits) · grátis · recompra no Premium`;
+      })
+      .catch(() => {});
+    const lb = document.getElementById('lightbox');
+    for (const img of document.querySelectorAll('figure img')) img.onclick = () => { lb.querySelector('img').src = img.src; lb.querySelector('img').alt = img.alt; lb.classList.add('on'); };
+    lb.onclick = () => lb.classList.remove('on');
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') lb.classList.remove('on'); });
+  </script>
+</body>
+</html>

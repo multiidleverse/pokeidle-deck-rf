@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <title>PokeIdle Deck RF</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="bar">
+    <div class="brand"><span class="dot"></span>PokeIdle Deck</div>
+    <button id="add" class="primary" title="Nova conta">+ Nova conta</button>
+    <div class="seg" id="layouts">
+      <button data-layout="auto">Auto</button>
+      <button data-layout="cols">Lado a lado</button>
+      <button data-layout="rows">Empilhadas</button>
+      <button data-layout="tabs">Abas</button>
+    </div>
+    <div class="sep"></div>
+    <button class="toggle" id="echo" title="O que você clica numa conta se repete nas outras">Eco</button>
+    <button class="toggle" id="ultra" title="Modo ULTRA Economia do próprio jogo">ULTRA</button>
+    <button class="toggle" id="motion" title="Desliga as animações que rodam sem parar">Menos animações</button>
+    <div class="sep"></div>
+    <button id="openRestock">Recompra</button>
+    <button id="openLives">Lives</button>
+    <button id="openCentral">Central</button>
+    <button id="openGains" title="Ouro/h, XP/h, capturas e shinies, na sessão, no dia e nos dias anteriores">Ganhos</button>
+    <button id="openAlerts" title="Avisos do Windows, reconexão e bandeja">Avisos</button>
+    <div class="sep"></div>
+    <button id="reloadAll" class="ghost" title="Recarregar todas as contas (Ctrl+F5)">⟳ Todas</button>
+    <button id="muteAll" class="ghost" title="Silenciar ou ligar o som de todas">🔇 Todas</button>
+    <div class="grow"></div>
+    <button id="update" class="primary" hidden title="Abre a página da versão nova no GitHub"></button>
+    <div id="off"></div>
+    <button id="openRemoved" title="Contas removidas">⋯</button>
+  </header>
+  <nav id="tabs" hidden></nav>
+  <main id="grid"></main>
+  <div id="empty" hidden>
+    <h1>Nenhuma conta ainda</h1>
+    <p>Clique em <b>+ Nova conta</b> e entre no PokeIdle. Cada conta tem o próprio login e os próprios dados.</p>
+  </div>
+
+  <div id="overlay" hidden>
+    <section class="panel" id="panel">
+      <header><h2 id="panelTitle"></h2><button id="panelClose" title="Fechar">✕</button></header>
+      <div id="panelBody"></div>
+    </section>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
