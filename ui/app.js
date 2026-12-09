@@ -285,7 +285,8 @@ const chk = (label, v, onchange) => h('label', { class: 'chk' }, h('input', { ty
 
 // ───────── Premium ─────────
 // Assinatura e ativação ficam no topo do painel da recompra (o único recurso premium do deck por enquanto).
-const premiumForm = { email: '', key: '', msg: null, busy: false };
+const premiumForm = { email: '', key: '', coupon: '', cp: null, msg: null, busy: false };
+const brl = (n) => 'R$ ' + Number(n).toFixed(2).replace('.', ',');
 const dateBR = (t) => new Date(t).toLocaleDateString('pt-BR');
 function premiumBox(redraw) {
   const p = S.premium || {};
@@ -302,6 +303,19 @@ function premiumBox(redraw) {
   const devicesList = (p.devices || []).length ? h('div', {}, p.devices.map((d) => h('div', { class: 'row' }, `${d.name} · usado em ${dateBR(d.at)}`,
     h('button', { onclick: async () => { const r = await run('premiumRelease', p.key, d.id); if (r && r.ok) await run('premiumActivate', p.key); } }, 'Liberar e usar aqui')))) : null;
   const msg = f.msg || p.error;
+  // Cupom de criador: vale só na 1ª compra, então o campo aparece só para quem ainda não pagou.
+  const payLabel = f.cp ? `Pagar com Pix (${brl(f.cp.price)})` : 'Pagar com Pix (R$ 9,90)';
+  const couponRow = h('div', { class: 'row' }, 'Cupom de criador (opcional):',
+    h('input', { type: 'text', placeholder: 'CÓDIGO', size: 14, value: f.coupon, oninput: (e) => { f.coupon = e.target.value; f.cp = null; } }),
+    h('button', { disabled: f.busy, onclick: async () => {
+      f.busy = true; f.msg = null; redraw();
+      const r = await act('premiumCoupon', f.coupon, f.email);
+      f.busy = false;
+      f.cp = r && r.ok ? r : null;
+      if (!f.cp) f.msg = (r && r.error) || 'não deu certo';
+      redraw();
+    } }, 'Aplicar'),
+    f.cp ? h('span', { class: 'muted' }, `cupom ${f.cp.code}: ${brl(f.cp.price)} no 1º pagamento (-${f.cp.discountPct}%)`) : null);
   if (p.active) {
     const left = p.paidUntil ? Math.ceil((p.paidUntil - Date.now()) / 864e5) : null;
     return h('div', { class: 'box premium on' },
@@ -320,12 +334,13 @@ function premiumBox(redraw) {
       ? h('div', { class: 'row' }, h('b', {}, 'Esperando o Pix…'), h('span', { class: 'muted' }, 'pague na página do Mercado Pago que abriu no navegador; o Premium liga sozinho aqui.'))
       : p.key
         ? h('div', { class: 'row' }, 'Sua chave:', h('code', { class: 'sel' }, p.key),
-          h('button', { class: 'primary', disabled: f.busy, onclick: () => run('premiumCheckout') }, 'Pagar com Pix (R$ 9,90)'),
+          h('button', { class: 'primary', disabled: f.busy, onclick: () => run('premiumCheckout', '', f.coupon) }, payLabel),
           h('button', { disabled: f.busy, onclick: () => run('premiumActivate', p.key) }, 'Já paguei: ativar'),
           h('button', { class: 'ghost', onclick: () => { act('premiumForgetKey').then(redraw); } }, 'Usar outra chave'))
         : h('div', { class: 'row' }, 'Assinar:',
-          inp('email', { type: 'email', placeholder: 'seu e-mail', size: 26, onkeydown: (e) => { if (e.key === 'Enter') run('premiumCheckout', f.email); } }),
-          h('button', { class: 'primary', disabled: f.busy, onclick: () => run('premiumCheckout', f.email) }, f.busy ? 'abrindo…' : 'Pagar com Pix (R$ 9,90)')),
+          inp('email', { type: 'email', placeholder: 'seu e-mail', size: 26, onkeydown: (e) => { if (e.key === 'Enter') run('premiumCheckout', f.email, f.coupon); } }),
+          h('button', { class: 'primary', disabled: f.busy, onclick: () => run('premiumCheckout', f.email, f.coupon) }, f.busy ? 'abrindo…' : payLabel)),
+    p.waiting ? null : couponRow,
     p.key || p.waiting ? null : h('div', { class: 'row' }, 'Já tem uma chave?',
       inp('key', { type: 'text', placeholder: 'MIV-XXXX-XXXX-XXXX-XXXX', size: 28, onkeydown: (e) => { if (e.key === 'Enter') run('premiumActivate', f.key); } }),
       h('button', { disabled: f.busy, onclick: () => run('premiumActivate', f.key) }, 'Ativar neste PC')),

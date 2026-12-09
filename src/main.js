@@ -308,7 +308,8 @@ const actions = {
   lives(name, ...args) { return lives ? lives.action(name, ...args) : null; },
 
   // ── Premium ──
-  premiumCheckout(email) { return premium.checkout(email); },
+  premiumCheckout(email, coupon) { return premium.checkout(email, coupon); },
+  premiumCoupon(code, email) { return premium.coupon(code, email); },
   premiumActivate(key) { return premium.activate(key); },
   premiumRelease(key, device) { return premium.release(String(key || ''), String(device || '')); },
   premiumLogout() { return premium.logout(); },
