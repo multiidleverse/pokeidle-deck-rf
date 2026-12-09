@@ -106,6 +106,7 @@ function create({ dataDir, fetch, isPackaged, onChange, openUrl, poll = 15000 })
       case 'released': return 'este PC foi liberado em outro PC';
       case 'limit': return `a licença já está em ${b.max} PCs: libere um para usar este`;
       case 'bad_email': return 'confira o e-mail';
+      case 'coupon_invalid': return 'cupom inválido ou já usado (vale só na 1ª compra): apague o código para pagar o preço cheio';
       case 'not_configured': return 'as assinaturas ainda não abriram';
       default: return 'o servidor do Premium recusou';
     }
@@ -196,9 +197,12 @@ function create({ dataDir, fetch, isPackaged, onChange, openUrl, poll = 15000 })
   }
 
   // Assinar (com e-mail) ou renovar (com o token deste PC): abre o Mercado Pago no navegador.
-  async function checkout(email) {
+  // O cupom de criador vale só na 1ª compra: quem já tem token (renovação) nunca o envia.
+  async function checkout(email, coupon) {
     const renew = !!(data.token || data.key);
     const req = data.token ? { token: data.token } : data.key && !email ? { key: data.key } : { email: String(email || '').trim() };
+    const code = String(coupon || '').trim();
+    if (code && !data.token) req.coupon = code;
     if (!renew && !/^\S+@\S+\.\S+$/.test(req.email || '')) return { error: 'digite o seu e-mail para o Mercado Pago' };
     let r;
     try { r = await post('/v1/checkout', req); } catch { return { error: 'sem contato com o servidor do Premium' }; }
@@ -209,6 +213,20 @@ function create({ dataDir, fetch, isPackaged, onChange, openUrl, poll = 15000 })
     openUrl(r.body.url);
     waitPayment();
     return { ok: true, key: data.key };
+  }
+
+  // Pré-visualização do cupom: o servidor responde igual para qualquer falha, então o aviso também é um só.
+  async function coupon(code, email) {
+    const c = String(code || '').trim();
+    if (!c) return { error: 'digite o código do cupom' };
+    const req = { code: c };
+    if (data.token) req.token = data.token;
+    else if (data.key) req.key = data.key;
+    else req.email = String(email || '').trim();
+    let r;
+    try { r = await post('/v1/coupon', req); } catch { return { error: 'sem contato com o servidor do Premium' }; }
+    if (r.status === 200 && r.body.valid) return { ok: true, code: r.body.code, price: r.body.price, original: r.body.original, discountPct: r.body.discountPct };
+    return { error: 'cupom inválido ou já usado (vale só na 1ª compra)' };
   }
 
   async function release(key, device) {
@@ -251,7 +269,7 @@ function create({ dataDir, fetch, isPackaged, onChange, openUrl, poll = 15000 })
     };
   }
 
-  return { sync, checkout, activate, release, logout, forgetKey, state, source: () => source };
+  return { sync, checkout, coupon, activate, release, logout, forgetKey, state, source: () => source };
 }
 
 module.exports = { create };
