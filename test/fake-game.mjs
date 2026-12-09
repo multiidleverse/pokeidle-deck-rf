@@ -52,6 +52,7 @@ const PAGE = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>fake</titl
 
 export function start(port = 0) {
   const buys = [];
+  const hooks = [];
   const server = http.createServer((req, res) => {
     if (req.url.startsWith('/app')) { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(PAGE); return; }
     if (req.url.startsWith('/assets/items.json')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(ITEMS)); return; }
@@ -77,6 +78,12 @@ releaseDate: '2026-12-08T00:00:00.000Z'
       res.writeHead(404); res.end(); return;
     }
     if (req.url.startsWith('/releases')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ tag_name: 'v9.9.9', html_url: 'https://example.invalid/v9.9.9' })); return; }
+    if (req.url.startsWith('/webhook')) {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => { if (req.method === 'POST') hooks.push(JSON.parse(body)); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(hooks)); });
+      return;
+    }
     if (req.url.startsWith('/buys')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(buys)); return; }
     res.writeHead(404); res.end();
   });
@@ -113,8 +120,8 @@ releaseDate: '2026-12-08T00:00:00.000Z'
       catalogoBolas: [{ id: 4, nome: 'Ultra Ball', priceGold: 30, compravel: true }, { id: 9, nome: 'Master Ball', priceGold: 0, compravel: false }],
       itensNossos: [],
       estado: { ...st, activeId: 1, nick: `treinador${who}`, pokemons: [{ id: 1, maxHp: 1000 }],
-        twitch: { oficiais: [{ login: 'CanalA', nome: 'Canal A', aoVivo: true, ativo: true, espectadores: 10 }, { login: 'canalb', nome: 'Canal B', aoVivo: false, ativo: true }] },
-        kick: { oficiais: [{ slug: 'kicka', nome: 'Kick A', aoVivo: true, ativo: false }] } },
+        twitch: { vinculado: true, bonus: { xp: Date.now() + 2 * 3600000 }, oficiais: [{ login: 'CanalA', nome: 'Canal A', aoVivo: true, ativo: true, espectadores: 10 }, { login: 'canalb', nome: 'Canal B', aoVivo: false, ativo: true }] },
+        kick: { vinculado: false, oficiais: [{ slug: 'kicka', nome: 'Kick A', aoVivo: true, ativo: false }] } },
     }));
     // O jogo manda batalha o tempo todo; o deck tem que ignorar.
     const noise = setInterval(() => ws.readyState === 1 && ws.send(JSON.stringify({ t: 'batalha', ev: [{ k: 'dano', v: 3 }] })), 200);

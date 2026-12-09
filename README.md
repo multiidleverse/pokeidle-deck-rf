@@ -25,7 +25,8 @@ Instalador do Windows: `npm run dist` → `dist/PokeIdle Deck RF Setup <versão>
 - **Contas:** 1 a 4, cada uma na própria partição (`persist:acc-<id>`), com login e dados separados. Layout
   automático, lado a lado, empilhado ou em abas; ampliar (Ctrl+1…4), zoom, silenciar, desligar, mover, renomear
   (duplo clique), remover e restaurar.
-- **Cabeçalho:** nick, ouro, tempo jogando, estado da recompra e das lives.
+- **Cabeçalho:** nick, ouro, tempo jogando, estado da recompra e das lives, e os bônus das lives ativos com o
+  tempo que falta.
 - **Recompra** (Premium, nasce desligada): repõe poções, revives e pokébolas no NPC, com piso de ouro, poção pelo
   custo-benefício e opção de pô-la em 1º no "Usar Poções". A lógica de compra é um módulo fechado: o servidor do
   Premium (`src/premium.js` fala com ele) só o entrega com licença válida, e ele roda em memória. Sem o Premium,
@@ -34,13 +35,18 @@ Instalador do Windows: `npm run dist` → `dist/PokeIdle Deck RF Setup <versão>
 - **ULTRA** e **menos animações**.
 - **Lives:** players escondidos e mudos da Twitch e da Kick por conta (até 4 vagas por site), canais da lista
   oficial do jogo (no ar e com bônus ligado), vagas fixáveis, canais extras, vigia de vídeo parado, baú da
-  Twitch, resgate automático (desligado por padrão) e bloqueio de anúncios nos players.
+  Twitch, resgate automático (desligado por padrão; gasta assim que o saldo dá ou só quando o bônus estiver
+  acabando), pausa de 1 h e bloqueio de anúncios nos players.
 - **Central:** saldo de pontos por canal e resgate em um clique de cada pacote.
 - **Ganhos:** ouro/h, XP/h, abates, capturas e shinies por conta, na sessão e no dia, contados como o próprio
   jogo conta a sessão de hunt (sem as compras). Histórico diário em `history.json` (120 dias).
 - **Avisos do Windows** (cada um liga/desliga): shiny à vista e capturado, conta na tela de login, conta
   desconectada, recompra parada no piso de ouro, login da Twitch/Kick que saiu, resgate das lives parado e
   lembrete do Prey (cartela sem rolar no dia, uma vez por dia e por conta).
+- **Avisos no celular** (opcional): os mesmos avisos vão para um canal seu do Discord, por um webhook que você
+  cola no deck. O texto do aviso, com o nome da conta, sai do PC para o Discord.
+- **Backup das contas:** um arquivo cifrado com a sua senha (scrypt + AES-256-GCM) com contas, configurações,
+  histórico e os logins do jogo, da Twitch e da Kick. A licença Premium não entra.
 - **Reconexão:** conta sem conexão por 90 s é recarregada, com espera crescente (3, 5, 10, 15, 30 min).
   Não recarrega na tela de login, nem quando o jogo diz que a conta foi aberta em outro lugar (4001).
 - **Bandeja:** fechar deixa o deck rodando; menu com abrir, recarregar todas, silenciar todas, iniciar com o

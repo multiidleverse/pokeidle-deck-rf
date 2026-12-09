@@ -4,6 +4,8 @@
 const { BrowserWindow, session, net } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const refund = require('./refund');
+const boost = require('./bonus');
 
 const SITES = ['twitch', 'kick'];
 const TWITCH_CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
@@ -19,7 +21,8 @@ const WATCH_EVERY = 30 * 1000;
 const POINTS_EVERY = 2 * 60 * 1000;
 const CHECK_EVERY = 2 * 60 * 1000;
 const RETRY_WAIT = 30 * 60 * 1000;
-const REFUND_WINDOW = 30 * 60 * 1000;
+const BONUS_STALE = 2 * 60 * 1000; // sem relatório do jogo há mais que isto, o tempo do bônus é desconhecido
+const BONUS_LOCK = 10 * 60 * 1000; // espera o jogo mostrar o bônus resgatado antes de resgatar o mesmo de novo
 const AD_URLS = ['*://*.googlesyndication.com/*', '*://*.doubleclick.net/*', '*://*.googleadservices.com/*', '*://*.adtrafficquality.google/*',
   '*://*.amazon-adsystem.com/*', '*://imasdk.googleapis.com/*', '*://*.imasdk.googleapis.com/*', '*://*.scorecardresearch.com/*', '*://*.adnxs.com/*'];
 const PLAY_JS = `(() => {
@@ -50,11 +53,16 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
   const points = new Map(); // "id:site:canal" → { points, at, rewards, channelId, error }
   const liveWc = new Set(); // webContents ids dos players (bloqueio de anúncios)
   const events = []; // registro das lives
-  const pstate = new Map(); // "id:site:canal" → { retryAt, claimRetryAt, redeemedAt, after, cost }
-  const stopped = new Map(); // "id:site" → motivo (resgate automático parado)
+  const pstate = new Map(); // "id:site:canal" → { retryAt, claimRetryAt, e o estado de refund.js }
+  const linked = new Map(); // "id:site" → bool (o jogo diz se a conta está ligada à Twitch/Kick)
+  const warned = new Set(); // "id:site" já avisada de que falta vincular
+  const bonuses = new Map(); // id → { twitch: {xp, captura, shiny} | null, kick }
+  const locks = new Map(); // "id:site:tipo" → { at, until }
+  let pausedUntil = 0;
   let lastCheck = 0;
 
   const L = () => config.data.lives;
+  const active = () => L().on && !(pausedUntil > Date.now());
   const note = (text) => { events.push(`${new Date().toLocaleTimeString('pt-BR')} ${text}`); if (events.length > 80) events.shift(); };
 
   function prepareSession(ses) {
@@ -71,8 +79,43 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
       if (!official[site] || key(official[site].list) !== key(list) || Date.now() - official[site].at > FRESH) changed = true;
       official[site] = { list, at: Date.now() };
     }
-    if (changed && L().on) sync();
+    if (changed && active()) sync();
   }
+  function onLinked(id, l) {
+    for (const site of SITES) if (typeof l[site] === 'boolean') linked.set(`${id}:${site}`, l[site]);
+  }
+
+  function onBonus(id, b) { bonuses.set(id, { at: Date.now(), b }); }
+  const bonusOf = (id) => { const x = bonuses.get(id); return x && Date.now() - x.at <= BONUS_STALE ? x.b : null; };
+  function pause(minutes) {
+    pausedUntil = minutes > 0 ? Date.now() + Math.min(24 * 60, minutes) * 60 * 1000 : 0;
+    note(pausedUntil ? `lives pausadas por ${boost.leftText(pausedUntil - Date.now())}` : 'lives retomadas');
+    sync();
+  }
+  // Modo "só quando estiver acabando": pode gastar agora neste site?
+  function bonusAllows(id, site, redeem, now) {
+    if (redeem.when !== 'ending') return true;
+    const current = bonusOf(id);
+    if (boost.ending(current, site, redeem.reward, now) !== 'yes') return false;
+    const lock = locks.get(`${id}:${site}:${redeem.reward}`);
+    const until = Number(current[site][boost.REWARD_TYPE[redeem.reward]]) || 0;
+    return !lock || now - lock.at >= BONUS_LOCK || until > lock.until;
+  }
+
+  // Por que o resgate automático desta conta não está saindo (ou null).
+  function stoppedReason(id, site) {
+    const key = `${id}:${site}`;
+    const { redeem } = config.livesFor(id);
+    if (!redeem.on) return null;
+    if (linked.get(key) === false) return `a ${site === 'twitch' ? 'Twitch' : 'Kick'} não está vinculada no jogo; vincule lá e o deck volta a resgatar sozinho`;
+    const now = Date.now();
+    if (redeem.when === 'ending' && boost.ending(bonusOf(id), site, redeem.reward, now) === 'unknown') return 'o jogo ainda não informou o tempo do bônus, então não resgato';
+    const paused = [...pstate].filter(([k, ps]) => k.startsWith(`${key}:`) && ps.pausedUntil > now);
+    if (!paused.length) return null;
+    const at = new Date(Math.min(...paused.map(([, ps]) => ps.pausedUntil))).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return `os pontos voltaram duas vezes em ${paused.map(([k]) => k.slice(key.length + 1)).join(', ')}; tento de novo às ${at}`;
+  }
+
   const officialList = (site) => (official[site] && Date.now() - official[site].at < FRESH ? official[site].list : []);
 
   /** Canais no ar com o bônus ligado (ordem do jogo), depois os extras no ar. */
@@ -111,7 +154,7 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
   }
 
   function sync() {
-    const on = L().on;
+    const on = active();
     const wanted = new Set();
     for (const acc of accounts()) {
       if (!on || !acc.enabled) continue;
@@ -305,8 +348,15 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
     }
   }
 
-  // Baú e resgate automático, em cada canal tocando.
+  // Baú e resgate automático, em cada canal tocando. Com muitos canais ou players lentos um ciclo pode passar
+  // de 2 min: o seguinte espera, para não resgatar duas vezes o mesmo bônus.
+  let ticking = false;
   async function pointsTick() {
+    if (ticking) return;
+    ticking = true;
+    try { await pointsRound(); } finally { ticking = false; }
+  }
+  async function pointsRound() {
     for (const [id, mine] of slots) {
       const acc = accounts().find((a) => a.id === id);
       const opts = config.livesFor(id);
@@ -317,21 +367,32 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
           const ps = pstate.get(key) || {};
           pstate.set(key, ps);
           const now = Date.now();
-          const recent = ps.redeemedAt && now - ps.redeemedAt < REFUND_WINDOW;
-          const refund = recent ? ps.after + Math.floor(ps.cost / 2) : null;
-          const auto = opts.redeem.on && !stopped.has(`${id}:${site}`) && !(ps.retryAt > now) ? REWARDS.findIndex((r) => r.key === opts.redeem.reward) : -1;
+          const unlinked = linked.get(`${id}:${site}`) === false;
+          if (!unlinked) warned.delete(`${id}:${site}`);
+          else if (opts.redeem.on && !warned.has(`${id}:${site}`)) {
+            warned.add(`${id}:${site}`);
+            note(`${acc.name}: a ${site} não está vinculada no jogo; não resgato`);
+            alert('livesStopped', id, `${acc.name}: resgate da ${site === 'twitch' ? 'Twitch' : 'Kick'} parado`, 'Vincule a conta do site dentro do jogo. O deck volta a resgatar sozinho.');
+          }
+          const auto = opts.redeem.on && !unlinked && !(ps.pausedUntil > now) && !(ps.retryAt > now) && bonusAllows(id, site, opts.redeem, now) ? REWARDS.findIndex((r) => r.key === opts.redeem.reward) : -1;
           const claim = site === 'twitch' && !!L().autoClaim && !(ps.claimRetryAt > now);
-          if (auto < 0 && !claim && points.has(key) && now - points.get(key).at < 10 * 60 * 1000) continue;
-          const r = await runScript(id, site, slot.channel, { op: 'tick', claim, spendKind: auto >= 0 ? auto : null, pack: opts.redeem.pack, refund });
+          // Depois de um resgate, lê o saldo em todo ciclo por um tempo, para perceber se os pontos voltaram.
+          const watching = now - ps.redeemedAt < 10 * 60 * 1000;
+          if (auto < 0 && !claim && !watching && points.has(key) && now - points.get(key).at < 10 * 60 * 1000) continue;
+          const r = await runScript(id, site, slot.channel, { op: 'tick', claim, spendKind: auto >= 0 ? auto : null, pack: opts.redeem.pack, refund: ps.refunds ? refund.limit(ps, now) : null });
           points.set(key, { ...r, at: now });
           if (r.claimed) note(`${acc.name}: baú pego em ${slot.channel}`);
           if (r.claimError) { ps.claimRetryAt = now + RETRY_WAIT; note(`${acc.name}: o baú em ${slot.channel} não passou (${r.claimError}); tento em 30 min`); }
-          if (refund != null && r.points != null && r.points >= refund && !stopped.has(`${id}:${site}`)) {
-            stopped.set(`${id}:${site}`, 'os pontos do último resgate voltaram: vincule a conta do site no jogo e salve a config das lives de novo');
-            note(`${acc.name}: os pontos do resgate em ${slot.channel} voltaram (${site} não vinculada no jogo?); parei de resgatar nesta conta`);
-            alert('livesStopped', id, `${acc.name}: resgate da ${site === 'twitch' ? 'Twitch' : 'Kick'} parado`, 'Os pontos do último resgate voltaram. Vincule a conta do site no jogo e salve a config das lives de novo.');
+          const back = refund.observe(ps, r, now);
+          if (back === 'refunded') note(`${acc.name}: os pontos de um resgate em ${slot.channel} parecem ter voltado`);
+          if (back === 'paused') {
+            note(`${acc.name}: os pontos voltaram duas vezes em ${slot.channel}; pauso o resgate neste canal por 30 min`);
+            alert('livesStopped', id, `${acc.name}: resgate pausado em ${slot.channel}`, 'Os pontos voltaram duas vezes. Confira o vínculo da conta no jogo; o deck tenta de novo em 30 min.');
           }
-          if (r.redeemed) { Object.assign(ps, { redeemedAt: now, after: r.points - r.spent, cost: r.spent }); note(`${acc.name}: resgatou "${r.redeemed}" em ${slot.channel} (−${r.spent})`); }
+          if (r.redeemed && opts.redeem.when === 'ending') {
+            locks.set(`${id}:${site}:${opts.redeem.reward}`, { at: now, until: Number(bonusOf(id)?.[site]?.[boost.REWARD_TYPE[opts.redeem.reward]]) || 0 });
+          }
+          if (r.redeemed) { note(`${acc.name}: resgatou "${r.redeemed}" em ${slot.channel} (−${r.spent})`); }
           if (r.redeemError) { ps.retryAt = now + RETRY_WAIT; note(`${acc.name}: resgate recusado em ${slot.channel}: ${r.redeemError}; tento em 30 min`); }
         }
       }
@@ -368,11 +429,15 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
   // ───────── para a interface ─────────
   function summary(id) {
     if (!L().on) return null;
+    if (pausedUntil > Date.now()) return { paused: pausedUntil };
     const mine = slots.get(id);
     const out = {};
     for (const site of SITES) {
+      const login = !!logins.get(`${id}:${site}`);
       out[site] = {
-        login: !!logins.get(`${id}:${site}`),
+        login,
+        wanted: !!config.livesFor(id).sites[site] && L().perSite[site] > 0,
+        stopped: login && config.livesFor(id).sites[site] ? stoppedReason(id, site) : null,
         slots: (mine ? mine[site] : []).filter((s) => s.channel).map((s) => {
           const p = points.get(`${id}:${site}:${s.channel}`);
           return { channel: s.channel, why: s.why, playing: s.playing, reloads: s.reloads, points: p ? p.points : null };
@@ -421,9 +486,10 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
   function getConfig() {
     const l = L();
     return {
-      on: l.on, perSite: l.perSite, autoClaim: l.autoClaim, extras: l.extras,
-      accounts: accounts().map((a) => ({ id: a.id, name: a.name, ...config.livesFor(a.id), stopped: { twitch: stopped.get(`${a.id}:twitch`) || null, kick: stopped.get(`${a.id}:kick`) || null },
-        login: { twitch: !!logins.get(`${a.id}:twitch`), kick: !!logins.get(`${a.id}:kick`) } })),
+      on: l.on, pausedUntil: pausedUntil > Date.now() ? pausedUntil : null, perSite: l.perSite, autoClaim: l.autoClaim, extras: l.extras,
+      accounts: accounts().map((a) => ({ id: a.id, name: a.name, ...config.livesFor(a.id), stopped: { twitch: stoppedReason(a.id, 'twitch'), kick: stoppedReason(a.id, 'kick') },
+        login: { twitch: !!logins.get(`${a.id}:twitch`), kick: !!logins.get(`${a.id}:kick`) },
+        linked: { twitch: linked.get(`${a.id}:twitch`) ?? null, kick: linked.get(`${a.id}:kick`) ?? null } })),
       official: { twitch: officialList('twitch'), kick: officialList('kick') },
       rewards: REWARDS,
       log: events.slice(-40),
@@ -443,7 +509,8 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
     if (c.extras) for (const site of SITES) l.extras[site] = parseChannels(c.extras[site]);
     for (const a of c.accounts || []) {
       if (!accounts().find((x) => x.id === a.id)) continue;
-      for (const site of SITES) stopped.delete(`${a.id}:${site}`);
+      // Salvar a config desfaz as pausas.
+      for (const [k, ps] of pstate) if (k.startsWith(`${a.id}:`)) { delete ps.pausedUntil; ps.refunds = 0; }
       const o = config.livesFor(a.id);
       o.sites.twitch = !!(a.sites && a.sites.twitch);
       o.sites.kick = !!(a.sites && a.sites.kick);
@@ -452,6 +519,7 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
         o.redeem.on = !!a.redeem.on;
         o.redeem.reward = REWARDS.some((r) => r.key === a.redeem.reward) ? a.redeem.reward : 'xp';
         o.redeem.pack = a.redeem.pack === 'min' ? 'min' : 'max';
+        o.redeem.when = a.redeem.when === 'ending' ? 'ending' : 'always';
       }
     }
     config.save();
@@ -467,6 +535,7 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
       case 'central': return central(args[0], !!args[1]);
       case 'redeem': return redeem(args[0], args[1], args[2], args[3], args[4]);
       case 'reload': return sync();
+      case 'pause': return pause(Number(args[0]) || 0);
       default: return null;
     }
   };
@@ -477,10 +546,11 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
     for (const [, w] of loginWins) if (!w.isDestroyed()) w.destroy();
   }
 
-  setInterval(() => { if (L().on) watch(); }, WATCH_EVERY);
-  setInterval(() => { if (L().on) pointsTick(); }, POINTS_EVERY);
+  setInterval(() => { if (active()) watch(); }, WATCH_EVERY);
+  setInterval(() => { if (active()) pointsTick(); }, POINTS_EVERY);
   setInterval(async () => {
-    if (!L().on) return;
+    if (pausedUntil && Date.now() >= pausedUntil) pause(0);
+    if (!active()) return;
     await refreshLogins();
     if (Date.now() - lastCheck > CHECK_EVERY) { await checkExtras(); sync(); }
   }, 15000);
@@ -489,7 +559,7 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
   }, 30000);
   refreshLogins().then(pushState);
 
-  return { prepareSession, onOfficial, sync, summary, action, shutdown, _debug: { slots, points, liveChannels, openPlayer, stopped, pstate } };
+  return { prepareSession, onOfficial, onLinked, onBonus, sync, summary, action, shutdown, _debug: { slots, points, liveChannels, openPlayer, linked, pstate } };
 }
 
 function withTimeout(p, ms) {

@@ -31,6 +31,7 @@ function defaults() {
     alerts: { shinySeen: true, shiny: true, login: true, down: true, floor: true, livesLogin: true, livesStopped: true, prey: true,
       idle: true, stock: true, rare: true, market: true, update: true },
     reconnect: true,
+    webhook: '', // avisos no Discord (o endereço vale como senha; fica só neste PC e no backup cifrado)
     idle: { minutes: 5, reload: false }, // hunt parada
     light: false, // contas fora da tela pausam as animações (medido: o jogo já gasta <1% de CPU por conta)
     // Bandeja: fechar a janela deixa o deck rodando; iniciar com o Windows abre escondido na bandeja.

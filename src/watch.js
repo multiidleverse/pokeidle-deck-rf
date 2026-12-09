@@ -19,7 +19,7 @@ const THROTTLE = { floor: 30 * 60 * 1000, stock: 30 * 60 * 1000, default: 10 * 6
 const zero = () => Object.fromEntries([...FIELDS, 'ms'].map((k) => [k, 0]));
 const dayKey = (t) => new Date(t).toLocaleDateString('sv-SE'); // AAAA-MM-DD no fuso do PC
 
-function create({ config, dataDir, views, accounts, nameOf, notify, reload, fast = false, now = () => Date.now() }) {
+function create({ config, dataDir, views, accounts, nameOf, notify, reload, forward = () => {}, fast = false, now = () => Date.now() }) {
   const { down: DOWN_AFTER, backoff: BACKOFF, stable: STABLE, login: LOGIN_AFTER, prey: PREY_AFTER, idleUnit: IDLE_UNIT } = fast ? TIMES.fast : TIMES.normal;
   const file = path.join(dataDir, 'history.json');
   let hist = { days: {}, preyAlerted: {} };
@@ -51,6 +51,7 @@ function create({ config, dataDir, views, accounts, nameOf, notify, reload, fast
     if (recent.length > 60) recent.shift();
     if (A()[kind] === false) return false;
     try { notify(title, body, id); } catch { /* sem notificação neste sistema */ }
+    if (kind !== 'update') forward(title, body);
     return true;
   }
 
@@ -242,7 +243,21 @@ function create({ config, dataDir, views, accounts, nameOf, notify, reload, fast
     };
   }
 
-  return { onReport, onEvent, tick, flush, alert, brief, report, _debug: { st, session, hist } };
+  // Backup: o histórico como está e a volta dele (dia e conta que já existem não são trocados).
+  const history = () => ({ days: hist.days, rare: hist.rare || {} });
+  function importHistory(h) {
+    for (const key of ['days', 'rare']) {
+      for (const [day, byId] of Object.entries((h && h[key]) || {})) {
+        if (!/^\d{4}-\d\d-\d\d$/.test(day) || !byId || typeof byId !== 'object') continue;
+        if (!hist[key]) hist[key] = {};
+        hist[key][day] = { ...byId, ...hist[key][day] };
+        dirty = true;
+      }
+    }
+    flush();
+  }
+
+  return { onReport, onEvent, tick, flush, alert, brief, report, history, importHistory, _debug: { st, session, hist } };
 }
 
 module.exports = { create, dayKey };

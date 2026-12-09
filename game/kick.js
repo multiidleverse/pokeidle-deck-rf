@@ -37,7 +37,7 @@
       .filter((r) => r.is_enabled && /pokeidle/i.test((r.title || '') + ' ' + (r.description || '')))
       .map((r) => ({ id: String(r.id), title: r.title || '', cost: r.cost, blocked: r.is_paused ? 'pausado no canal' : null }))
       .sort((x, y) => x.cost - y.cost);
-    const out = { channelId: a.channel, points, rewards: a.words.map((w) => rewards.filter((r) => new RegExp(w, 'i').test(r.title))) };
+    const out = { channelId: a.channel, read: points, points, rewards: a.words.map((w) => rewards.filter((r) => new RegExp(w, 'i').test(r.title))) };
     if (a.op === 'read' || a.spendKind == null || points == null || (a.refund != null && points >= a.refund)) return out;
     const open = (out.rewards[a.spendKind] || []).filter((r) => !r.blocked && r.cost <= points);
     const pick = a.pack === 'min' ? open[0] : open[open.length - 1];

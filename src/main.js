@@ -4,6 +4,9 @@ const { app, BaseWindow, WebContentsView, ipcMain, session, shell, Menu, Notific
 const fs = require('fs');
 const path = require('path');
 const { Config } = require('./config');
+const bonus = require('./bonus');
+const webhook = require('./webhook');
+const backup = require('./backup');
 
 const SELFTEST = process.argv.find((a) => a.startsWith('--selftest'));
 if (process.env.DECK_DATA_DIR) app.setPath('userData', path.resolve(process.env.DECK_DATA_DIR));
@@ -150,6 +153,7 @@ function state() {
         restock: { on: !!config.restock(a.id).on, last: r && r.restock && r.restock.log ? r.restock.log.slice(-1)[0] || null : null,
           paused: !!(r && r.restock && r.restock.paused) },
         lives: lives ? lives.summary(a.id) : null,
+        bonus: fresh && r && r.connected ? bonus.summary(r.bonus, Date.now()) : null,
         stats: watch ? watch.brief(a.id) : null,
       };
     }),
@@ -162,6 +166,7 @@ function state() {
     livesOn: c.lives.on,
     alerts: c.alerts,
     reconnect: c.reconnect,
+    webhook: { on: !!c.webhook, error: webhookError },
     tray: { closeToTray: c.tray.closeToTray, startWithWindows: c.tray.startWithWindows, packaged: app.isPackaged },
     idle: c.idle,
     light: c.light,
@@ -330,6 +335,93 @@ const actions = {
     config.save();
   },
   setReconnect(on) { config.data.reconnect = !!on; config.save(); },
+  setWebhook(url) {
+    const clean = String(url || '').trim();
+    if (clean && !webhook.valid(clean, WEBHOOK_TEST)) return { error: 'isso não é um endereço de webhook do Discord' };
+    config.data.webhook = clean;
+    webhookError = null;
+    config.save();
+    pushState();
+    return { ok: true };
+  },
+  testWebhook() { return sendWebhook('PokeIdle Deck RF', 'Os avisos no Discord estão funcionando.'); },
+
+  // ── backup das contas ──
+  async backupSave(password) {
+    if (String(password || '').length < 8) return { error: 'use uma senha de pelo menos 8 caracteres' };
+    const out = await dialog.showSaveDialog(win, { title: 'Salvar backup das contas', filters: [{ name: 'Backup do deck', extensions: ['pdbackup'] }],
+      defaultPath: path.join(app.getPath('documents'), `pokeidle-deck-${new Date().toLocaleDateString('sv-SE')}.pdbackup`) });
+    if (out.canceled || !out.filePath) return null;
+    const sessions = {};
+    const missing = [];
+    for (const a of config.data.accounts) {
+      const s = {};
+      const v = views.get(a.id);
+      if (v && v.view.webContents.getURL().startsWith(new URL(GAME_URL).origin)) {
+        const game = await v.view.webContents.executeJavaScript("({ sessao: localStorage.getItem('sessao'), dispositivo: localStorage.getItem('id-dispositivo') })").catch(() => null);
+        if (game && game.sessao) s.game = game;
+      }
+      if (!s.game) missing.push(a.name);
+      for (const [site, domain] of [['twitch', 'twitch.tv'], ['kick', 'kick.com']]) {
+        const cookies = await session.fromPartition(partitionOf(a.id)).cookies.get({ domain });
+        if (cookies.length) s[site] = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+      }
+      sessions[a.id] = s;
+    }
+    fs.writeFileSync(out.filePath, backup.seal({ at: Date.now(), config: config.data, history: watch.history(), sessions }, password));
+    return { ok: true, path: out.filePath, accounts: config.data.accounts.length, missing };
+  },
+  async backupRestore(password) {
+    const pick = await dialog.showOpenDialog(win, { title: 'Restaurar backup', properties: ['openFile'], filters: [{ name: 'Backup do deck', extensions: ['pdbackup'] }] });
+    if (pick.canceled || !pick.filePaths[0]) return null;
+    let data;
+    try { data = backup.open(fs.readFileSync(pick.filePaths[0], 'utf8'), password); } catch (e) { return { error: e.message }; }
+    config.flush();
+    fs.copyFileSync(config.file, `${config.file}.antes-da-restauracao-${new Date().toLocaleString('sv-SE').replace(/\D/g, '')}`);
+    const online = new Set([...views].filter(([, v]) => v.report && v.report.connected && Date.now() - v.lastReport < 5000).map(([id]) => id));
+    const before = { webhook: config.data.webhook, alerts: { ...config.data.alerts }, idle: { ...config.data.idle }, layout: config.data.layout };
+    const result = backup.merge(config.data, data.config);
+    const { alerts, idle, layout } = config.data;
+    Object.assign(config.data, { alerts: before.alerts, idle: before.idle, layout: before.layout });
+    actions.setAlerts(alerts);
+    actions.setIdle(idle);
+    actions.layout(layout);
+    if (before.webhook || !webhook.valid(config.data.webhook, WEBHOOK_TEST)) config.data.webhook = before.webhook;
+    for (const a of result.restored) config.data.restock[a.id] = sanitizeRestock(config.restock(a.id));
+    config.flush();
+    watch.importHistory(data.history);
+    syncViews();
+    for (const a of result.restored) {
+      const v = views.get(a.id);
+      if (!v) continue;
+      v.view.webContents.setAudioMuted(a.muted);
+      v.view.webContents.setZoomFactor(a.zoom);
+      applyPageSettings(a.id);
+    }
+    const missing = [];
+    const kept = new Set();
+    for (const a of result.restored) {
+      const s = data.sessions[a.id] || {};
+      try {
+        for (const [site, host, domain, name] of [['twitch', 'www.twitch.tv', 'twitch.tv', 'auth-token'], ['kick', 'kick.com', 'kick.com', 'session_token']]) {
+          if (!s[site]) continue;
+          const has = await session.fromPartition(partitionOf(a.id)).cookies.get({ domain, name });
+          if (has.length) kept.add(a.name);
+          else await lives.action('importSession', a.id, site, JSON.stringify({ site: host, cookies: s[site] }));
+        }
+        const v = views.get(a.id);
+        const inUse = online.has(a.id) || (v && !(v.report && v.report.login)
+          && await v.view.webContents.executeJavaScript("!!localStorage.getItem('sessao')").catch(() => false));
+        if (inUse) { kept.add(a.name); continue; }
+        const game = s.game ? await actions.importSession(a.id, JSON.stringify(s.game)) : null;
+        if (!(game && game.ok)) missing.push(a.name);
+      } catch {
+        missing.push(a.name);
+      }
+    }
+    pushState();
+    return { ok: true, accounts: result.restored.length, skipped: result.skipped, missing, kept: [...kept] };
+  },
   setTray(t) {
     if (!t || typeof t !== 'object') return null;
     if ('closeToTray' in t) config.data.tray.closeToTray = !!t.closeToTray;
@@ -380,6 +472,15 @@ const actions = {
   checkUpdate() { return checkUpdate(true); },
 };
 
+const WEBHOOK_TEST = !app.isPackaged && process.env.DECK_WEBHOOK_TEST; // servidor falso do autoteste
+let webhookError = null;
+async function sendWebhook(title, body) {
+  if (!config.data.webhook) return 'cole o endereço do webhook primeiro';
+  const r = await webhook.send(net.fetch, config.data.webhook, title, body);
+  webhookError = r === true ? null : r;
+  pushState();
+  return r;
+}
 function notify(title, body, id) {
   notifyLog.push({ at: Date.now(), title, body, id });
   if (notifyLog.length > 50) notifyLog.shift();
@@ -464,6 +565,8 @@ function setupIpc() {
     v.report = r;
     v.lastReport = Date.now();
     if (lives && r.official) lives.onOfficial(r.official);
+    if (lives && r.linked) lives.onLinked(id, r.linked);
+    if (lives) lives.onBonus(id, (r.connected && r.bonus) || null);
     if (watch) watch.onReport(id, r);
   });
   ipcMain.on('game:event', (e, ev) => {
@@ -587,6 +690,7 @@ app.whenReady().then(() => {
   createWindow();
   const nameOf = (id) => (find(id) || config.data.removed.find((a) => a.id === id) || { name: 'conta removida' }).name;
   watch = require('./watch').create({ config, dataDir: app.getPath('userData'), views, accounts: () => config.data.accounts, nameOf, notify,
+    forward: (title, body) => { if (config.data.webhook) sendWebhook(title, body); },
     reload: (id) => actions.reload(id), fast: !!process.env.DECK_FAST });
   setInterval(() => watch.tick(), 5000);
   // sem atualizador o deck funciona do mesmo jeito, só volta a oferecer o link
@@ -617,7 +721,7 @@ app.whenReady().then(() => {
               gains: r && r.gains, prey: r && r.prey, closed: r && r.closed, kinds: r && r.kinds, stats: watch.brief(a.id),
               light: v && v.light, cpu: v ? (() => { const pid = v.view.webContents.getOSProcessId(); const m = app.getAppMetrics().find((x) => x.pid === pid); return m ? Math.round(m.cpu.percentCPUUsage * 10) / 10 : null; })() : null,
               rare: r && r.rare, idleFor: r && r.idleFor, low: r && r.low,
-              restockConfig: config.restock(a.id), restock: r && r.restock, official: r && r.official };
+              restockConfig: config.restock(a.id), restock: r && r.restock, official: r && r.official, linked: r && r.linked };
           }),
           lives: { ...livesCfg, accounts: livesCfg.accounts.map((a) => ({ ...a, id: undefined })) },
           slots: [...lives._debug.slots].map(([id, m]) => ({ account: (find(id) || {}).name,

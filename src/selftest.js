@@ -158,6 +158,7 @@ async function afterRestock(ctx, check, a, b) {
 
   const lc = ctx.lives.action('getConfig');
   check('lista de streamers oficiais lida do jogo', lc.official.twitch.length === 2 && lc.official.twitch[0].channel === 'canala' && lc.official.kick.length === 1, lc.official);
+  check('vínculo da Twitch/Kick lido do jogo', ctx.lives._debug.linked.get(`${a}:twitch`) === true && ctx.lives._debug.linked.get(`${a}:kick`) === false, [...ctx.lives._debug.linked]);
 
   actions.remove(b);
   check('remover fecha a conta', !views.has(b) && ctx.config.data.removed.some((x) => x.id === b));
@@ -174,6 +175,20 @@ async function afterRestock(ctx, check, a, b) {
   check('lives: conta B sem login na Twitch/Kick não abre player', !ctx.lives._debug.slots.has(b));
   const lsum = ctx.state().accounts.find((x) => x.id === a).lives;
   check('lives: resumo para o cabeçalho', lsum && lsum.twitch.slots.length === 1 && lsum.twitch.login === true && lsum.kick.login === false, lsum);
+  check('lives: resumo diz quem falta entrar', lsum && lsum.kick.wanted === true && lsum.twitch.stopped === null, lsum);
+  const badges = await until(async () => {
+    const t = await ctx.ui().webContents.executeJavaScript("[...document.querySelectorAll('.head .badge')].map((x) => x.textContent).filter((x) => x.startsWith('▶'))");
+    return t.some((x) => x.includes('canala')) && t.some((x) => x.includes('não farma: sem login')) ? t : null;
+  }, 6000);
+  check('lives: cabeçalho mostra o canal de A e que B não farma', !!badges, badges);
+  const ui = (code) => ctx.ui().webContents.executeJavaScript(code);
+  const bonusBadge = await until(() => ui("[...document.querySelectorAll('.head .badge')].some((x) => x.textContent.startsWith('⚡ XP '))"), 6000);
+  check('cabeçalho mostra o bônus ativo', !!bonusBadge);
+  ctx.lives.action('pause', 60);
+  const paused = await until(() => ui("[...document.querySelectorAll('.head .badge')].some((x) => x.textContent.startsWith('▶ pausadas até'))"), 6000);
+  check('lives: pausar fecha os players e o cabeçalho avisa', !!paused && ctx.lives._debug.slots.size === 0);
+  ctx.lives.action('pause', 0);
+  check('lives: retomar reabre', !!(await until(() => ctx.lives._debug.slots.has(a), 6000)));
   ctx.lives.action('setConfig', { on: false, perSite: { twitch: 2, kick: 1 }, autoClaim: false, extras: { twitch: '', kick: '' }, accounts: [] });
   await sleep(500);
   check('lives: desligar fecha os players', ctx.lives._debug.slots.size === 0);
@@ -362,6 +377,31 @@ async function watchChecks(ctx, check, a, b) {
   const hist = JSON.parse(require('fs').readFileSync(require('path').join(ctx.app.getPath('userData'), 'history.json'), 'utf8'));
   const day = Object.keys(hist.days)[0];
   check('histórico diário gravado no PC', day && hist.days[day][a] && hist.days[day][a].kills === 4, day && hist.days[day][a]);
+
+  const origin = new URL(ctx.GAME_URL).origin;
+  check('webhook: recusa endereço que não é do Discord', !!actions.setWebhook('https://example.com/x').error);
+  actions.setWebhook(`${origin}/webhook`);
+  const sent = await actions.testWebhook();
+  const hooks = await (await fetch(`${origin}/webhook`)).json();
+  check('webhook: o aviso chega ao servidor, sem menções', sent === true && hooks.length === 1 && hooks[0].allowed_mentions.parse.length === 0, { sent, hooks });
+  actions.setWebhook('');
+
+  const file = require('path').join(require('electron').app.getPath('userData'), 'teste.pdbackup');
+  ctx.dialog.showSaveDialog = async () => ({ filePath: file });
+  ctx.dialog.showOpenDialog = async () => ({ filePaths: [file] });
+  await js(ctx, a, "localStorage.setItem('sessao', JSON.stringify({ nick: 'copia', token: 'tok-backup-12345' })); true");
+  const savedBackup = await actions.backupSave('senha-de-teste');
+  check('backup: salva sem texto puro', savedBackup && savedBackup.ok && !require('fs').readFileSync(file, 'utf8').includes('tok-backup'), savedBackup);
+  await js(ctx, a, "localStorage.removeItem('sessao'); true");
+  const wrongPass = await actions.backupRestore('outra-senha');
+  await until(() => views.get(a).report && views.get(a).report.connected, 15000);
+  const online = await actions.backupRestore('senha-de-teste');
+  check('backup: conta conectada mantém o login atual', online && online.ok && online.kept.length > 0 && !(await js(ctx, a, "localStorage.getItem('sessao')")), online);
+  views.get(a).report = null; // como uma conta fora do ar
+  const restored = await actions.backupRestore('senha-de-teste');
+  const token = await until(() => js(ctx, a, "(JSON.parse(localStorage.getItem('sessao') || '{}')).token || null"), 15000);
+  check('backup: senha errada recusa, certa devolve o login do jogo', !!(wrongPass && wrongPass.error) && restored && restored.ok && token === 'tok-backup-12345', { wrongPass, restored });
+  await until(() => views.get(a).report && views.get(a).report.connected, 15000);
 }
 
 async function real(ctx, check) {

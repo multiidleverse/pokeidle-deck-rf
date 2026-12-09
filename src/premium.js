@@ -102,7 +102,7 @@ function create({ dataDir, fetch, isPackaged, onChange, openUrl, poll = 15000 })
     switch (b && b.error) {
       case 'invalid': return 'chave não encontrada: confira a chave MIV-…';
       case 'unpaid': return b.paidUntil ? 'a assinatura venceu: renove com Pix' : 'o Pix ainda não foi confirmado';
-      case 'revoked': return 'licença bloqueada por contestação do pagamento';
+      case 'revoked': return 'licença cancelada ou bloqueada: fale com o suporte';
       case 'released': return 'este PC foi liberado em outro PC';
       case 'limit': return `a licença já está em ${b.max} PCs: libere um para usar este`;
       case 'bad_email': return 'confira o e-mail';

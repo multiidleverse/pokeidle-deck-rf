@@ -122,18 +122,32 @@ function badgeRestock(a) {
   const last = a.restock.last ? a.restock.last.replace(/^\S+\s/, '') : 'vigiando o estoque';
   return h('span', { class: `badge ${a.restock.paused ? 'warn' : 'ok'}`, title: a.restock.last || '', onclick: () => openRestock(a.id) }, `recompra: ${last}`);
 }
+const hhmm = (t) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+function badgeBonus(a) {
+  if (!a.bonus) return null;
+  return h('span', { class: 'badge ok', title: ['Bônus das lives ativos:', ...a.bonus.flatMap((b) => b.detail)].join('\n') },
+    `⚡ ${a.bonus.map((b) => `${b.label} ${b.left}`).join(' · ')}`);
+}
 function badgeLives(a) {
   if (!a.lives) return null;
+  if (a.lives.paused) return h('span', { class: 'badge warn', onclick: () => openLives() }, `▶ pausadas até ${hhmm(a.lives.paused)}`);
   const parts = [];
-  let bad = false;
+  const flags = [];
+  const why = [];
+  const missing = [];
   for (const site of ['twitch', 'kick']) {
     const s = a.lives[site];
-    if (!s.slots.length) continue;
-    if (!s.login) bad = true;
-    parts.push(`${site === 'twitch' ? 'TW' : 'KK'} ${s.slots.map((x) => `${x.channel}${x.playing === false ? '⏸' : ''}`).join(', ')}`);
+    const tag = site === 'twitch' ? 'TW' : 'KK';
+    const name = site === 'twitch' ? 'Twitch' : 'Kick';
+    if (s.wanted && !s.login) missing.push(name);
+    if (s.stopped) { flags.push(`${tag} resgate parado`); why.push(`Resgate da ${name}: ${s.stopped}`); }
+    if (s.slots.length) parts.push(`${tag} ${s.slots.map((x) => `${x.channel}${x.playing === false ? '⏸' : ''}`).join(', ')}`);
   }
-  const text = parts.length ? parts.join(' · ') : 'sem lives no ar';
-  return h('span', { class: `badge ${bad ? 'warn' : parts.length ? 'ok' : ''}`, title: bad ? 'Falta entrar na Twitch/Kick nesta conta' : text, onclick: () => openLives() }, `▶ ${text}`);
+  const wanted = ['twitch', 'kick'].filter((site) => a.lives[site].wanted);
+  const idle = wanted.length && wanted.every((site) => !a.lives[site].login);
+  const text = idle ? 'não farma: sem login' : [...flags, ...parts].join(' · ') || 'sem lives no ar';
+  const notes = [...why, ...missing.map((name) => `Sem login na ${name} nesta conta`)];
+  return h('span', { class: `badge ${why.length || idle ? 'warn' : parts.length ? 'ok' : ''}`, title: notes.join('\n') || text, onclick: () => openLives() }, `▶ ${text}`);
 }
 
 function badgeStats(a) {
@@ -186,6 +200,7 @@ function renderGrid() {
       h('span', { class: 'stat', title: 'Tempo jogando nesta sessão' }, '⏱ ', dur(a.playing)),
       ...badgeStats(a),
       badgeRestock(a),
+      badgeBonus(a),
       badgeLives(a),
       h('span', { class: 'tools' },
         h('button', { class: 'ghost opt', title: 'Mover para a esquerda', disabled: idx === 0, onclick: () => act('move', a.id, -1) }, '◀'),
@@ -251,6 +266,15 @@ function closePanel() {
 $('#panelClose').onclick = closePanel;
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#overlay').hidden) closePanel(); });
 
+function redrawPanel(body, ...kids) {
+  const top = body.scrollTop;
+  const log = body.querySelector('.log');
+  const inLog = log ? log.scrollTop : 0;
+  body.replaceChildren(...kids);
+  body.scrollTop = top;
+  const after = body.querySelector('.log');
+  if (after) after.scrollTop = inLog;
+}
 function accountPicker(selected, onPick) {
   return h('select', { onchange: (e) => onPick(e.target.value) },
     S.accounts.map((a) => h('option', { value: a.id, selected: a.id === selected ? 'selected' : null }, a.name)));
@@ -392,6 +416,7 @@ function openLives() {
         ...sites.map((site) => h('div', { class: 'row' },
           chk(site === 'twitch' ? 'Twitch' : 'Kick', a.sites[site], (v) => { a.sites[site] = v; save(); }),
           a.login[site] ? h('span', { class: 'pill' }, 'logado') : h('span', { class: 'pill live' }, 'sem login'),
+          h('span', { class: `pill ${a.linked[site] === false ? 'live' : ''}`, title: 'Vínculo da conta do site dentro do jogo' }, a.linked[site] == null ? 'vínculo: ?' : a.linked[site] ? 'vinculada no jogo' : 'não vinculada no jogo'),
           h('button', { onclick: () => act('lives', 'login', a.id, site) }, a.login[site] ? 'Trocar login' : `Entrar na ${site === 'twitch' ? 'Twitch' : 'Kick'}`),
           h('button', { title: 'Usar o login do seu navegador normal', onclick: () => openLivesImport(a, site) }, '🔑 Importar'),
           ...Array.from({ length: c.perSite[site] }, (_, i) => h('select', { title: `Vaga ${i + 1}: fixar canal`, onchange: (e) => { a.pinned[site][i] = e.target.value || null; save(); } },
@@ -403,7 +428,10 @@ function openLives() {
           h('select', { onchange: (e) => { a.redeem.reward = e.target.value; save(); } }, c.rewards.map((r) => h('option', { value: r.key, selected: a.redeem.reward === r.key ? 'selected' : null }, r.label))),
           h('select', { onchange: (e) => { a.redeem.pack = e.target.value; save(); } },
             h('option', { value: 'max', selected: a.redeem.pack === 'max' ? 'selected' : null }, 'maior pacote que o saldo paga'),
-            h('option', { value: 'min', selected: a.redeem.pack === 'min' ? 'selected' : null }, 'menor pacote'))));
+            h('option', { value: 'min', selected: a.redeem.pack === 'min' ? 'selected' : null }, 'menor pacote')),
+          h('select', { title: 'As horas de bônus se somam: gastar logo não desperdiça', onchange: (e) => { a.redeem.when = e.target.value; save(); } },
+            h('option', { value: 'always', selected: a.redeem.when !== 'ending' ? 'selected' : null }, 'assim que o saldo der'),
+            h('option', { value: 'ending', selected: a.redeem.when === 'ending' ? 'selected' : null }, 'só quando o bônus estiver acabando'))));
     }
     function officialRow(site) {
       const list = c.official[site];
@@ -411,9 +439,11 @@ function openLives() {
       return list.filter((s) => s.active).map((s) => h('span', { class: `pill ${s.live ? 'live' : ''}`, style: 'margin-right:4px' }, `${s.live ? '● ' : ''}${s.name || s.channel}`));
     }
     function draw() {
-      body.replaceChildren(
+      redrawPanel(body,
         h('div', { class: 'box' },
-          h('div', { class: 'row' }, chk(h('b', {}, 'Lives ligadas'), c.on, (v) => { c.on = v; save(); })),
+          h('div', { class: 'row' }, chk(h('b', {}, 'Lives ligadas'), c.on, (v) => { c.on = v; save(); }),
+            !c.on ? null : h('button', { title: 'Fecha os players por um tempo e volta sozinho', onclick: async () => { await act('lives', 'pause', c.pausedUntil ? 0 : 60); c = await act('lives', 'getConfig'); draw(); } },
+              c.pausedUntil ? `Retomar agora (pausadas até ${hhmm(c.pausedUntil)})` : '⏸ Pausar por 1 h')),
           h('div', { class: 'row' }, 'Vagas por conta: Twitch', h('select', { onchange: (e) => { c.perSite.twitch = Number(e.target.value); save(); } }, [0, 1, 2, 3, 4].map((n) => h('option', { value: n, selected: c.perSite.twitch === n ? 'selected' : null }, n))),
             'Kick', h('select', { onchange: (e) => { c.perSite.kick = Number(e.target.value); save(); } }, [0, 1, 2, 3, 4].map((n) => h('option', { value: n, selected: c.perSite.kick === n ? 'selected' : null }, n))),
             chk('Pegar o baú da Twitch sozinho', c.autoClaim, (v) => { c.autoClaim = v; save(); })),
@@ -672,6 +702,49 @@ const ALERTS = [
   ['idle', 'Hunt parada (sem abates)'], ['stock', 'Estoque baixo (recompra desligada)'], ['rare', 'Drop raro (Boss Token, fragmentos, TM, tickets)'],
   ['market', 'Preço de favorito no Market'], ['update', 'Versão nova do deck'],
 ];
+const discordForm = { url: '', msg: '' };
+function discordBox(redraw) {
+  const f = discordForm;
+  const save = async () => {
+    const r = await act('setWebhook', f.url);
+    f.msg = r && r.error ? r.error : 'Salvo.';
+    if (r && r.ok) f.url = '';
+    document.activeElement.blur();
+    redraw();
+  };
+  return h('div', { class: 'box' }, h('h3', {}, 'Avisos no celular (Discord)'),
+    h('div', { class: 'muted' }, 'No seu servidor do Discord: canal → Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL. Os avisos marcados acima também vão para esse canal, com o nome da conta.'),
+    h('div', { class: 'row' }, h('input', { type: 'password', size: 34, value: f.url, placeholder: S.webhook.on ? 'webhook salvo (cole outro para trocar)' : 'cole a URL do webhook',
+      oninput: (e) => { f.url = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') save(); } }),
+      h('button', { class: 'primary', onclick: () => { if (f.url) save(); } }, 'Salvar')),
+    S.webhook.on ? h('div', { class: 'row' },
+      h('button', { onclick: async () => { const r = await act('testWebhook'); f.msg = r === true ? 'Enviado: confira o canal.' : r; redraw(); } }, 'Testar'),
+      h('button', { class: 'ghost', onclick: async () => { await act('setWebhook', ''); f.msg = 'Desligado.'; redraw(); } }, 'Desligar')) : null,
+    S.webhook.error || f.msg ? h('div', { class: 'muted' }, S.webhook.error || f.msg) : null);
+}
+const backupForm = { password: '', again: '', msg: '' };
+function backupBox(redraw) {
+  const f = backupForm;
+  const field = (key, placeholder) => h('input', { type: 'password', size: 24, value: f[key], placeholder, oninput: (e) => { f[key] = e.target.value; } });
+  const done = (msg) => { f.msg = msg; f.password = ''; f.again = ''; document.activeElement.blur(); redraw(); };
+  const list = (names, text) => (names && names.length ? ` ${text}: ${names.join(', ')}.` : '');
+  return h('div', { class: 'box' }, h('h3', {}, 'Backup das contas'),
+    h('div', { class: 'muted' }, 'Um arquivo protegido por senha com as contas, os logins (jogo, Twitch e Kick), as configurações e o histórico. Quem tiver o arquivo e a senha entra nas suas contas. Senha esquecida não tem volta.'),
+    h('div', { class: 'row' }, field('password', 'senha (8 ou mais)'), field('again', 'repita a senha para salvar')),
+    h('div', { class: 'row' },
+      h('button', { onclick: async () => {
+        if (f.password !== f.again) return done('As duas senhas estão diferentes.');
+        const r = await act('backupSave', f.password);
+        done(!r ? '' : r.error || `Salvo em ${r.path}.` + list(r.missing, 'Sem o login do jogo (ligue a conta e salve de novo)'));
+      } }, 'Salvar backup'),
+      h('button', { onclick: async () => {
+        if (!f.password) return done('Digite a senha do backup.');
+        if (!confirm('Restaurar o backup? As contas dele são atualizadas ou acrescentadas e as configurações passam a ser as do arquivo. Nenhuma conta é apagada e login que está funcionando não é trocado.')) return;
+        const r = await act('backupRestore', f.password);
+        done(!r ? '' : r.error || `Restauradas: ${r.accounts}.` + list(r.skipped, 'Sem vaga') + list(r.missing, 'Entre de novo no jogo') + list(r.kept, 'Mantive o login atual (no que já estava conectado)'));
+      } }, 'Restaurar…')),
+    f.msg ? h('div', { class: 'muted' }, f.msg) : null);
+}
 function openAlerts() {
   openPanel('Avisos, reconexão e bandeja', (body) => {
     let data = null;
@@ -679,8 +752,10 @@ function openAlerts() {
     const upd = h('span', { class: 'muted' });
     const updText = () => { const u = S.update; if (!u) return 'Confere sozinho ao abrir e a cada 6 h.'; if (u.ready) return `A ${u.version} está pronta: botão "Reiniciar para atualizar" na barra.`; if (u.downloading) return `Baixando a ${u.version}… ${u.percent}%.`; if (u.version) return `Tem a ${u.version}: botão "Atualizar" na barra.`; if (u.error) return `Não deu para conferir: ${u.error}.`; return 'Você está na versão mais nova.'; };
     function draw() {
+      // Não redesenha por cima de quem está digitando.
+      if (body.contains(document.activeElement) && /^(text|password)$/.test(document.activeElement.type)) return;
       upd.textContent = '';
-      body.replaceChildren(
+      redrawPanel(body,
         h('div', { class: 'cols' },
           h('div', { class: 'box' }, h('h3', {}, 'Avisos do Windows'),
             ...ALERTS.map(([k, label]) => h('div', { class: 'row' }, chk(label, S.alerts[k], (v) => act('setAlerts', { [k]: v })))),
@@ -702,6 +777,7 @@ function openAlerts() {
             h('div', { class: 'muted' }, 'Para sair de vez: ícone na bandeja (perto do relógio) → Sair.'),
             h('div', { class: 'row' }, `Versão ${S.version}`, h('button', { onclick: async () => { upd.textContent = 'conferindo…'; await act('checkUpdate'); draw(); } }, 'Procurar versão nova'), upd),
             h('div', { class: 'muted' }, updText()))),
+        h('div', { class: 'cols' }, discordBox(draw), backupBox(draw)),
         h('div', { class: 'box' }, h('h3', {}, 'Avisos recentes'),
           h('div', { class: 'log' }, data && data.recent.length
             ? data.recent.map((r) => `${new Date(r.at).toLocaleTimeString('pt-BR')} ${r.title} — ${r.body}${S.alerts[r.kind] === false ? ' (desligado)' : ''}`).join('\n')
@@ -711,7 +787,7 @@ function openAlerts() {
     draw();
     load();
     let last = '';
-    panel.refresh = () => { const k = JSON.stringify([S.alerts, S.reconnect, S.tray, S.idle, S.light, S.update]); if (k !== last) { last = k; draw(); } };
+    panel.refresh = () => { const k = JSON.stringify([S.alerts, S.reconnect, S.tray, S.idle, S.light, S.update, S.webhook]); if (k !== last) { last = k; draw(); } };
     panel.timer = setInterval(load, 5000);
   });
 }

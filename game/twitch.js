@@ -43,7 +43,8 @@
     const cp = user.channel.self && user.channel.self.communityPoints;
     const me = j.data.currentUser;
     if (!me) return { error: 'não entrou na Twitch nesta conta' };
-    const out = { channelId: user.id, login: me.login, points: cp && typeof cp.balance === 'number' ? cp.balance : null };
+    const read = cp && typeof cp.balance === 'number' ? cp.balance : null;
+    const out = { channelId: user.id, login: me.login, read, points: read };
     const rewards = ((user.channel.communityPointsSettings && user.channel.communityPointsSettings.customRewards) || [])
       .filter((r) => r.isEnabled && isPokeidle(r))
       .map((r) => ({ id: r.id, title: r.title || '', prompt: r.prompt || null, cost: r.cost, blocked: blocked(r) }))
@@ -59,8 +60,8 @@
       if (p && !p.error && !k.errors) { out.claimed = true; if (typeof p.currentPoints === 'number') out.points = p.currentPoints; }
       else out.claimError = why(k, p);
     }
-    // `refund`: os pontos do último resgate voltaram (o jogo devolve se a Twitch não está vinculada): não gasta.
-    if (a.spendKind == null || out.points == null || (a.refund != null && out.points >= a.refund)) return out;
+    // `refund`: saldo (antes do baú) que mostra que o último resgate voltou pela segunda vez: não gasta.
+    if (a.spendKind == null || out.points == null || (a.refund != null && read >= a.refund)) return out;
     const packs = out.rewards[a.spendKind] || [];
     const open = packs.filter((r) => !r.blocked && r.cost <= out.points);
     const pick = a.pack === 'min' ? open[0] : open[open.length - 1];

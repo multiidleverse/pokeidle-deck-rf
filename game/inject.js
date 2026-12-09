@@ -298,6 +298,21 @@
     return { twitch: list('twitch', 'login'), kick: list('kick', 'slug') };
   }
 
+  // A conta do jogo está ligada à Twitch/Kick? Mesma regra do painel do jogo; null = o jogo não disse.
+  function linked() {
+    if (!acc) return null;
+    const one = (s) => (s && ('vinculado' in s || 'login' in s) ? !!(s.vinculado ?? !!s.login) : null);
+    return { twitch: one(acc.twitch), kick: one(acc.kick) };
+  }
+
+  // Até quando vale cada bônus das lives (por site); null = o jogo não informou.
+  function bonuses() {
+    if (!acc) return null;
+    const one = (s) => (s && typeof s === 'object'
+      ? { xp: Number(s.bonus?.xp) || 0, captura: Number(s.bonus?.captura) || 0, shiny: Number(s.bonus?.shiny) || 0 } : null);
+    return { twitch: one(acc.twitch), kick: one(acc.kick) };
+  }
+
   // ───────────────────────── menos animações ─────────────────────────
   const RM_REDUCE = /prefers-reduced-motion\s*:\s*reduce/;
   const RM_NOPREF = /prefers-reduced-motion\s*:\s*no-preference/;
@@ -442,9 +457,13 @@
     let off = null;
     try { s = summary(); } catch { /* ainda sem estado */ }
     try { off = official(); } catch { /* idem */ }
+    let link = null;
+    try { link = linked(); } catch { /* idem */ }
+    let boosts = null;
+    try { boosts = bonuses(); } catch { /* idem */ }
     bridge.report({
       connected: !!(s && s.connected), gold: s && s.connected ? s.gold : null, nick: (s && s.nick) || null,
-      login: loginScreen(), url: location.href, restock: s, official: off,
+      login: loginScreen(), url: location.href, restock: s, official: off, linked: link, bonus: boosts,
       ultra: document.documentElement.classList.contains('modo-ultra'),
       gains: Object.assign({ page: PAGE }, gains), prey: s && s.connected ? preyStatus() : null,
       rare: rareGot, idleFor: hunted ? Date.now() - lastKillAt : 0, low: s && s.connected && itemList ? lowStock() : [],
