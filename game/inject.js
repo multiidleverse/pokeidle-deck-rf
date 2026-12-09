@@ -7,7 +7,7 @@
   if (window.top !== window || window.__deckGame) return;
 
   // ───────────────────────── estado da conta pelo socket ─────────────────────────
-  const KEYS = ['gold', 'balls', 'items', 'automation', 'activeId', 'nick', 'twitch', 'kick', 'huntSlug', 'noCentro', 'torre'];
+  const KEYS = ['gold', 'balls', 'items', 'automation', 'activeId', 'nick', 'twitch', 'kick', 'huntSlug', 'noCentro', 'torre', 'casa', 'boss', 'mistico', 'safari', 'level', 'loja', 'guildBonusPct', 'guild'];
   const READ = new Set(['welcome', 'estado', 'batalha', 'erro', 'mercado.favPreco']);
   // Drops raros, como o jogo conta na sessão de hunt (sessao-hunt.mjs).
   const RARE = [[70000, 'Boss Token'], [70011, 'Key Fragment'], [70012, 'Shiny Stone Fragment'], [70013, 'Bicycle Fragment'],
@@ -20,6 +20,26 @@
   let ws = null;
   let acc = null;
   let hpById = new Map();
+  let pkById = new Map(); // id → { nome, level, speciesId, ivs… } (com qual pokémon a hunt foi medida e quais são os stats dele)
+  let huntList = new Map(); // slug → { nome, nivel, especies: [{ pokeId, pontos }] }
+  let typeTable = {};
+  let boostTypes = [];
+  let analyser = null; // o módulo de contas do próprio jogo (hunt-analyser.mjs); false = não deu para usar
+  let analyserTried = false;
+  let estAt = 0;
+  let staticSent = false;
+  let creaturesTried = false;
+  const bootAt = Date.now();
+  const creatureTypes = new Map(); // pokeId → tipos da espécie (para tipo, fraquezas e resistências da hunt)
+  const creatureInfo = new Map(); // pokeId → ficha da espécie (nome, looktype, bases) — o jogo usa isto para os stats
+  const iconUrl = new Map(); // looktype → imagem pronta (data URL) ou null se não deu
+  const iconPending = new Set();
+  const iconDbg = { ok: 0, vazios: 0, erro: null, mods: 'carregando' }; // para o painel dizer por que um ícone não veio
+  const iconWanted = new Set(); // espécies que o deck vai querer ver; o relatório de 1 s vai fazendo uma fila
+  const iconFresh = new Map(); // ícones ainda não mandados ao deck
+  let mods = null; // { stats, sprites } — módulos do próprio jogo, carregados sob demanda; false = não deu
+  let modsTried = false;
+  let lootPrice = new Map(); // item que cai → preço no NPC
   let ballCatalog = [];
   let extraItems = [];
   let itemList = null;
@@ -31,7 +51,7 @@
   let premium = null; // ganchos do módulo premium: { tick, onBought, onRefused, reset, paused }
   // Ganhos desde que a página abriu (o deck soma por conta e por dia). PAGE muda a cada recarga.
   const PAGE = Math.random().toString(36).slice(2);
-  const gains = { kills: 0, bosses: 0, xp: 0, xpPk: 0, gold: 0, caps: 0, shinySeen: 0, shinies: 0, spent: 0, rare: 0 };
+  const gains = { kills: 0, bosses: 0, xp: 0, xpPk: 0, gold: 0, caps: 0, shinySeen: 0, shinies: 0, spent: 0, rare: 0, loot: 0 };
   const rareGot = {}; // nome → quantidade desde que a página abriu
   let lastKillAt = Date.now();
   let hunted = false; // abateu algo nesta página
@@ -80,24 +100,42 @@
       case 'welcome':
         ballCatalog = Array.isArray(m.catalogoBolas) ? m.catalogoBolas : [];
         extraItems = Array.isArray(m.itensNossos) ? m.itensNossos : [];
+        huntList = new Map((Array.isArray(m.hunts) ? m.hunts : []).filter((h) => h && h.slug).map((h) => [h.slug, { nome: h.nome, nivel: h.nivel, regiao: h.regiao || null, area: h.area || null,
+          especies: (Array.isArray(h.especies) ? h.especies : []).map((e) => ({ pokeId: e && e.pokeId, nome: e && e.nome ? String(e.nome).slice(0, 40) : null, pontos: Number(e && e.pontos) || 0 })) }]));
+        staticSent = false;
+        typeTable = m.tabelaTipos && typeof m.tabelaTipos === 'object' ? m.tabelaTipos : {};
+        boostTypes = Array.isArray(m.tiposBoost) ? m.tiposBoost : [];
+        loadAnalyser();
+        loadCreatures();
+        loadMods();
         closed = null;
         applyState(m.estado, true);
         fetchItems();
         break;
       case 'estado': applyState(m.estado, false); break;
       case 'batalha': for (const e of m.ev || []) if (e && typeof e === 'object') onBattle(e); break;
-      case 'erro': if (premium) premium.onRefused(m); break;
+      case 'erro': lastRefusal = { at: Date.now(), text: String(m.msg || m.chave || 'recusado').slice(0, 120) }; if (premium) premium.onRefused(m); break;
       case 'mercado.favPreco': onFavPrice(m); break;
     }
   }
 
   function applyState(st, full) {
     if (!st || typeof st !== 'object') return;
-    if (full || st.cheio || !acc) { acc = {}; hpById = new Map(); }
+    if (full || st.cheio || !acc) { acc = {}; hpById = new Map(); pkById = new Map(); }
     for (const k of KEYS) if (k in st) acc[k] = st[k];
     if (Array.isArray(st.pokemons)) hpById = new Map(st.pokemons.map((p) => [p.id, p.maxHp]));
     for (const p of st.pkMud || []) hpById.set(p.id, p.maxHp);
     for (const id of st.pkFora || []) hpById.delete(id);
+    const pk = (p) => {
+      const old = pkById.get(p.id) || {};
+      const pick = (k) => (p[k] !== undefined ? p[k] : old[k]);
+      pkById.set(p.id, { nome: p.nome ?? old.nome, level: p.level ?? old.level, speciesId: pick('speciesId'), ivs: pick('ivs'), shiny: pick('shiny'), potencia: pick('potencia'),
+        quality: pick('quality'), qualidade: pick('qualidade'), refino: pick('refino'), looktype: pick('looktype') });
+    };
+    if (Array.isArray(st.pokemons)) { pkById = new Map(); st.pokemons.forEach(pk); }
+    (st.pkMud || []).forEach(pk);
+    (st.pkParcial || []).filter((p) => p && pkById.has(p.id)).forEach(pk);
+    for (const id of st.pkFora || []) pkById.delete(id);
   }
 
   function fetchItems() {
@@ -105,7 +143,10 @@
     itemListRetry = Date.now() + 30000;
     fetch('/assets/items.json', { cache: 'no-store' })
       .then((r) => r.json())
-      .then((j) => { itemList = (j.items || []).filter((i) => i.category === 'heal' || i.category === 'revive'); })
+      .then((j) => {
+        itemList = (j.items || []).filter((i) => i.category === 'heal' || i.category === 'revive');
+        lootPrice = new Map((j.items || []).filter((i) => (i.category === 'loot' || i.category === 'stone') && i.npcPrice > 0).map((i) => [i.id, i.npcPrice]));
+      })
       .catch(() => noteOnce('items', 'não li a lista de itens do jogo; tento de novo em 30 s'));
   }
 
@@ -201,6 +242,7 @@
   function countDrops(drops) {
     if (!Array.isArray(drops)) return;
     for (const d of drops) {
+      if (d) gains.loot += (lootPrice.get(d.itemId) || 0) * (n(d.qtd) || 1);
       const r = d && RARE.find(([id, name]) => d.itemId === id || d.nome === name);
       if (!r) continue;
       const q = n(d.qtd) || 1;
@@ -313,6 +355,193 @@
     return { twitch: one(acc.twitch), kick: one(acc.kick) };
   }
 
+  // Estimativa do próprio jogo para cada hunt (o Hunt Analyser). A conta só usa o nível da hunt e a quantidade de
+  // monstros: ela não sabe se o seu pokémon aguenta. Roda no máximo a cada 60 s e some se o jogo mudar a função.
+  function loadAnalyser() {
+    if (analyserTried) return;
+    analyserTried = true;
+    // __deckTestImport: só o Electron falso do teste define (a vm dele não carrega módulos de uma página).
+    (typeof __deckTestImport === 'function' ? __deckTestImport('/hunt-analyser.mjs') : import('/hunt-analyser.mjs')).then((m) => { analyser = typeof m.analisarHunt === 'function' ? m : false; }).catch(() => { analyser = false; });
+  }
+  // Tipos das espécies: arquivos que a própria página já baixa (creatures*.json).
+  function loadCreatures() {
+    if (creaturesTried) return;
+    creaturesTried = true;
+    for (const u of ['/assets/creatures.json', '/assets/creatures-novos.json', '/assets/creatures-outland-novos.json']) {
+      try {
+        fetch(u).then((r) => (r.ok ? r.json() : null)).then((j) => {
+          const list = Array.isArray(j) ? j : j && Array.isArray(j.creatures) ? j.creatures : [];
+          for (const c of list) {
+            if (!c || c.pokeId == null || creatureTypes.has(c.pokeId)) continue;
+            creatureTypes.set(c.pokeId, [c.type1, c.type2].filter(Boolean));
+            creatureInfo.set(c.pokeId, { name: c.name, looktype: c.looktype, baseHp: c.baseHp, baseAtk: c.baseAtk, baseDef: c.baseDef, baseSpAtk: c.baseSpAtk, baseSpDef: c.baseSpDef, baseSpeed: c.baseSpeed, pokeId: c.pokeId,
+              attacks: (Array.isArray(c.attacks) ? c.attacks : []).map((a) => ({ power: Number(a.power) || 0, type: a.type, category: a.category, cooldownMs: Number(a.cooldownMs) || 0, learnLevel: Number(a.learnLevel) || 1 })) });
+          }
+          staticSent = false;
+        }).catch(() => {});
+      } catch { /* sem fetch */ }
+    }
+  }
+  // Módulos do próprio jogo: a conta de stats e as folhas de desenho (para o ícone de cada espécie).
+  function loadMods() {
+    if (modsTried) return;
+    modsTried = true;
+    const imp = (u) => (typeof __deckTestImport === 'function' ? __deckTestImport(u) : import(u));
+    Promise.all([imp('/shared/ginasios.mjs'), imp('/sprites.mjs')])
+      .then(([g, sp]) => { mods = typeof g.statsNoNivel === 'function' && typeof sp.carregarOutfit === 'function' && typeof sp.quadrosDe === 'function' ? { stats: g.statsNoNivel, sprites: sp } : false; iconDbg.mods = mods ? 'ok' : 'sem as funções'; })
+      .catch((e) => { mods = false; iconDbg.mods = 'falhou'; iconDbg.erro = String(e && e.message || e).slice(0, 120); });
+  }
+  // Ícone da espécie (o primeiro quadro do desenho), recortado num quadrado de 48 px.
+  function wantIcon(looktype) { const key = String(looktype || ''); if (key && !iconUrl.has(key)) iconWanted.add(key); }
+  function pumpIcons() {
+    if (!mods) return;
+    for (const key of iconWanted) {
+      if (iconPending.size >= 8) return;
+      if (iconUrl.has(key) || iconPending.has(key)) { iconWanted.delete(key); continue; }
+      iconWanted.delete(key);
+      makeIcon(key);
+    }
+  }
+  function makeIcon(key) {
+    const looktype = key;
+    iconPending.add(key);
+    // Um desenho que nunca carrega não pode prender a fila (são 4 por vez): desiste em 8 s e tenta de novo daqui a 1 min.
+    Promise.race([mods.sprites.carregarOutfit(Number(looktype)), new Promise((_, rej) => setTimeout(() => rej(new Error('demorou')), 8000))]).then((sp) => {
+      const q = sp && mods.sprites.quadrosDe(sp, 3)[0];
+      const img = q && sp.imagens[q.pagina];
+      if (!img) { iconDbg.vazios++; return null; }
+      const tam = 48;
+      const k = Math.min(tam / q.w, tam / q.h, 1);
+      const w = Math.max(1, Math.round(q.w * k));
+      const hh = Math.max(1, Math.round(q.h * k));
+      const cv = document.createElement('canvas');
+      cv.width = tam; cv.height = tam;
+      const ctx = cv.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, q.x, q.y, q.w, q.h, (tam - w) >> 1, tam - hh - 2, w, hh);
+      return cv.toDataURL();
+    }).catch((e) => { iconDbg.erro = String(e && e.message || e).slice(0, 120); return null; }).then((url) => {
+      iconPending.delete(key);
+      if (url) { iconUrl.set(key, url); iconFresh.set(key, url); iconDbg.ok++; } else setTimeout(() => iconUrl.delete(key), 60000); // tenta de novo daqui a 1 min
+      if (!url) iconUrl.set(key, null);
+    });
+  }
+  // Até 12 ícones novos por relatório (a rede do deck não precisa de tudo de uma vez).
+  function freshIcons() {
+    pumpIcons();
+    if (!iconFresh.size) return null;
+    const out = {};
+    for (const [k, v] of iconFresh) { out[k] = v; iconFresh.delete(k); if (Object.keys(out).length >= 40) break; }
+    return out;
+  }
+  let nameIdx = null;
+  let nameIdxN = -1;
+  function infoByName(nome) {
+    if (!nome) return null;
+    if (!nameIdx || nameIdxN !== creatureInfo.size) { nameIdx = new Map(); for (const c of creatureInfo.values()) if (c.name && !nameIdx.has(c.name.toLowerCase())) nameIdx.set(c.name.toLowerCase(), c); nameIdxN = creatureInfo.size; }
+    const n = String(nome).toLowerCase();
+    return nameIdx.get(n) || nameIdx.get(n.split(' ')[0]) || null;
+  }
+  // O pokémon ativo como o motor precisa: nível, stats reais, tipos e golpes. Null se ainda faltar algum dado.
+  function meForMotor() {
+    if (!acc || !mods) return null;
+    const p = pkById.get(acc.activeId);
+    const sp = p && p.speciesId != null ? creatureInfo.get(p.speciesId) : null;
+    if (!p || !sp || !p.ivs || !sp.attacks) return null;
+    let st = null;
+    try { st = mods.stats(p, sp, p.level); } catch { st = null; }
+    if (!st) return null;
+    return { name: p.nome || sp.name, level: Number(p.level) || 1, hp: st.hp, atk: st.atk, def: st.def, spAtk: st.spAtk, spDef: st.spDef, types: creatureTypes.get(sp.pokeId) || [], attacks: sp.attacks };
+  }
+  // <<motor
+  // Motor próprio das hunts: quanto o pokémon ATIVO leva para derrotar os monstros (ttk), quantos abates por hora
+  // isso dá e o risco de cair. Modelo simples e físico (dano do jogo / vida do monstro), com as constantes
+  // calibradas contra resultados do /hunt de referência (test/fixtures/gabarito-hunt-oficial.md); não usa código de terceiros.
+  const MOTOR = { K: 0.0514, segBase: 3.19, segPorTtk: 0.845, aoeBase: 2.971, aoePorTtk: 0.412, dayHp: 5.2, dayRisk: 2, hpExtra: 50, riskA: -3.85, riskT: 0.97, riskS: 0.18, riskP: 0.72 };
+  // me: { level, hp, atk, def, spAtk, spDef, types, attacks }; mob: { baseHp, baseAtk, baseSpAtk, baseDef, baseSpDef, types, attacks }; ef(tipoDoGolpe, t1, t2) → multiplicador
+  function motorHunt(me, mob, level, ef) {
+    if (!me || !mob || !(level > 0) || !me.attacks || !mob.baseHp) return null;
+    const [m1, m2] = mob.types || [];
+    const lvMe = Number(me.level) || 1;
+    let best = 0;
+    for (const a of me.attacks) {
+      if (!(a.power > 0) || (a.learnLevel || 1) > lvMe) continue;
+      const e = ef(a.type, m1, m2);
+      if (!(e > 0)) continue;
+      const stab = (me.types || []).includes(a.type) ? 1.5 : 1;
+      const atk = a.category === 'SPECIAL' ? me.spAtk : me.atk;
+      const df = (a.category === 'SPECIAL' ? mob.baseSpDef : mob.baseDef) * level;
+      const v = (0.4 * lvMe + 2) * a.power * stab * e * atk / df / (Math.max(400, a.cooldownMs || 2000) / 1000);
+      if (v > best) best = v;
+    }
+    if (!(best > 0)) return { ttk: null, kph: 0, risk: null, blocked: true };
+    const ttk = MOTOR.K * (mob.baseHp + MOTOR.hpExtra) * level / best;
+    const kph = 3600 / (MOTOR.segBase + MOTOR.segPorTtk * ttk);
+    // Risco (só uma ordem de grandeza): cresce com a duração do combate e com o ataque e a velocidade do monstro.
+    const risk = Math.max(0, Math.exp(MOTOR.riskA + MOTOR.riskT * Math.log(ttk + 0.5) + MOTOR.riskS * Math.log(Math.max(1, mob.baseSpeed || 1)) + MOTOR.riskP * Math.log(Math.max(1, mob.baseAtk || 1, mob.baseSpAtk || 1))) - 0.7);
+    return { ttk, kph, risk };
+  }
+  // motor>>
+  function estimates() {
+    const now = Date.now();
+    if (!analyser || !acc || !huntList.size || now - estAt < 60000) return null;
+    if (!staticSent && !creatureTypes.size && now - bootAt < 20000) return null; // espera os tipos chegarem
+    estAt = now;
+    const full = !staticSent;
+    const ctx = { especies: new Map(), tabelaTipos: typeTable, eu: acc, tiposBoost: boostTypes, farmEventoPct: 0 };
+    const list = [];
+    const me = meForMotor();
+    const ef = (a, t1, t2) => { try { return analyser.efetividade(a, t1, t2, typeTable); } catch { return 1; } };
+    try {
+      for (const [slug, h] of huntList) {
+        const main = h.especies.slice().sort((a, b) => b.pontos - a.pontos)[0];
+        // Formas que o jogo não lista nas fichas (ex.: Castform Snowy): usa a espécie-base pelo nome, só com os stats e tipos dela.
+        const info = main ? creatureInfo.get(main.pokeId) || infoByName(main.nome) : null;
+        const types = (main && (creatureTypes.get(main.pokeId) || (info && creatureTypes.get(info.pokeId)))) || [];
+        const r = analyser.analisarHunt({ slug, nome: h.nome, nivel: h.nivel, especies: h.especies }, ctx, types);
+        // O mesmo cálculo sem nenhum bônus (VIP, guilda, evento, loot): o número «cru», para comparar com outras fontes.
+        let raw = null;
+        try { raw = analyser.analisarHunt({ slug, nome: h.nome, nivel: h.nivel, especies: h.especies }, { ...ctx, eu: {} }, types); } catch { raw = null; }
+        const row = { slug, xp: r.xpPokemonH, xpTr: r.xpTreinadorH, gold: r.goldH, kills: r.killsH, xpRaw: raw ? raw.xpPokemonH : null, xpTrRaw: raw ? raw.xpTreinadorH : null, goldRaw: raw ? raw.goldH : null };
+        // Por abate (com e sem boosts): a tela refaz XP/h e ouro/h quando você liga o AoE ou escolhe o tipo do dia.
+        const perKill = (v) => (r.killsH > 0 && v != null ? Math.round((v / r.killsH) * 100) / 100 : null);
+        Object.assign(row, { xpK: perKill(r.xpPokemonH), xpTrK: perKill(r.xpTreinadorH), goldK: perKill(r.goldH), xpKRaw: raw ? perKill(raw.xpPokemonH) : null, xpTrKRaw: raw ? perKill(raw.xpTreinadorH) : null, goldKRaw: raw ? perKill(raw.goldH) : null });
+        const ltMain = info;
+        // O jogo só estima pelo nível e pelo nº de monstros; com o pokémon ativo conhecido, o motor corrige pelo tempo de abate.
+        const sim = me && ltMain ? motorHunt(me, { ...ltMain, types }, h.nivel, ef) : null;
+        if (sim) {
+          const f = r.killsH > 0 ? sim.kph / r.killsH : 0;
+          Object.assign(row, { xp: Math.round(r.xpPokemonH * f), xpTr: Math.round(r.xpTreinadorH * f), gold: Math.round(r.goldH * f), kills: Math.round(sim.kph),
+            xpRaw: raw ? Math.round(raw.xpPokemonH * f) : null, xpTrRaw: raw ? Math.round(raw.xpTreinadorH * f) : null, goldRaw: raw ? Math.round(raw.goldH * f) : null,
+            ttk: sim.ttk == null ? null : Math.round(sim.ttk * 10) / 10, risk: sim.risk == null ? null : Math.round(sim.risk * 10) / 10, sim: 1 });
+        }
+        if (ltMain && ltMain.looktype) wantIcon(ltMain.looktype);
+        if (full) Object.assign(row, { name: h.nome, level: h.nivel, region: h.regiao, area: h.area, types, lt: ltMain ? String(ltMain.looktype) : null,
+          species: h.especies.slice().sort((a, b) => b.pontos - a.pontos).map((e) => e.nome).filter(Boolean).slice(0, 4),
+          weak: r.tiposFracos || [], resist: r.tiposResiste || [] });
+        list.push(row);
+      }
+    } catch { analyser = false; return null; }
+    staticSent = true;
+    return { at: now, level: Number(acc.level) || null, full, list, simPk: me ? me.name : null, model: { segBase: MOTOR.segBase, segPorTtk: MOTOR.segPorTtk, aoeBase: MOTOR.aoeBase, aoePorTtk: MOTOR.aoePorTtk, dayHp: MOTOR.dayHp, dayRisk: MOTOR.dayRisk } };
+  }
+
+  // Onde a conta está caçando agora (null = fora de hunt, pela regra do jogo, mas o tempo no Centro conta).
+  function hunting() {
+    if (!acc || !acc.huntSlug || acc.casa?.dentro || acc.boss?.arena || acc.mistico || acc.safari?.dentro || acc.torre) return null;
+    const h = huntList.get(acc.huntSlug) || {};
+    const p = pkById.get(acc.activeId) || {};
+    loadMods();
+    const sp = p.speciesId != null ? creatureInfo.get(p.speciesId) : null;
+    const lt = (sp && sp.looktype) || p.looktype || null;
+    if (lt) wantIcon(lt);
+    let stats = null;
+    try { stats = mods && sp && p.ivs ? mods.stats(p, sp, p.level) : null; } catch { stats = null; }
+    return { slug: acc.huntSlug, name: h.nome || null, level: h.nivel || null, trainer: Number(acc.level) || null,
+      pk: { id: acc.activeId ?? null, name: p.nome || null, level: p.level || null, species: sp ? sp.name : null, lt: lt ? String(lt) : null,
+        types: sp ? creatureTypes.get(sp.pokeId) || [] : [], shiny: !!p.shiny, stats } };
+  }
+
   // ───────────────────────── menos animações ─────────────────────────
   const RM_REDUCE = /prefers-reduced-motion\s*:\s*reduce/;
   const RM_NOPREF = /prefers-reduced-motion\s*:\s*no-preference/;
@@ -362,9 +591,14 @@
   // As Configurações do jogo são montadas depois do clique em #btn-config: espera o interruptor aparecer
   // e, se a janela sobrar aberta (o jogo só a fecha sozinho quando liga), fecha.
   let ultraBusy = false;
+  let ultraWanted = false; // o deck quer o ULTRA ligado: se a página não entrar nele, tenta de novo (poucas vezes)
+  let ultraTries = 0;
+  let ultraTryAt = 0;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   async function setUltra(on) {
     const isOn = () => document.documentElement.classList.contains('modo-ultra');
+    ultraWanted = !!on;
+    if (on) ultraTries = 0;
     if (!on) {
       const out = document.querySelector('#ultra-sair');
       if (out) out.click();
@@ -373,7 +607,8 @@
     }
     if (isOn()) return true;
     const app = document.querySelector('#app');
-    if (!app || app.classList.contains('hidden') || localStorage.getItem('cfg-ultra') === '1') { localStorage.setItem('cfg-ultra', '1'); return true; }
+    // Sem a conta aberta ainda: só deixa marcado, o jogo liga quando a conta entrar.
+    if (!app || app.classList.contains('hidden')) { localStorage.setItem('cfg-ultra', '1'); return true; }
     if (ultraBusy) return false;
     ultraBusy = true;
     try {
@@ -386,6 +621,8 @@
         opened = true;
         for (let i = 0; i < 30 && !(sw = document.querySelector('#cfg-ultra')); i++) await wait(100);
       }
+      // Marcado no jogo mas a tela não entrou no ULTRA (ficou fora de sincronia): desliga e liga de novo.
+      if (sw && sw.getAttribute('aria-checked') === 'true') { sw.click(); await wait(400); sw = document.querySelector('#cfg-ultra') || sw; }
       if (sw && sw.getAttribute('aria-checked') !== 'true') sw.click();
       await wait(300);
       const modal = document.querySelector('#modal');
@@ -452,6 +689,16 @@
   }
 
   setInterval(() => { if (premium) try { premium.tick(); } catch (e) { noteOnce('premium-err', 'erro na recompra: ' + e.message); } }, 1000);
+  // O ULTRA pedido pelo deck e a página fora dele (conta ainda não pronta, estado fora de sincronia): confere a cada 20 s, até 5 vezes.
+  setInterval(() => {
+    if (!ultraWanted || ultraBusy || ultraTries >= 5 || Date.now() - ultraTryAt < 20000) return;
+    if (document.documentElement.classList.contains('modo-ultra')) { ultraTries = 0; return; }
+    const app = document.querySelector('#app');
+    if (!app || app.classList.contains('hidden') || !acc) return;
+    ultraTryAt = Date.now();
+    const tries = ultraTries + 1;
+    setUltra(true).catch(() => {}).finally(() => { ultraTries = tries; });
+  }, 5000);
   setInterval(() => {
     let s = null;
     let off = null;
@@ -461,9 +708,13 @@
     try { link = linked(); } catch { /* idem */ }
     let boosts = null;
     try { boosts = bonuses(); } catch { /* idem */ }
+    let hunt = null;
+    try { hunt = hunting(); } catch { /* idem */ }
+    let est = null;
+    try { est = estimates(); } catch { /* idem */ }
     bridge.report({
       connected: !!(s && s.connected), gold: s && s.connected ? s.gold : null, nick: (s && s.nick) || null,
-      login: loginScreen(), url: location.href, restock: s, official: off, linked: link, bonus: boosts,
+      login: loginScreen(), url: location.href, restock: s, official: off, linked: link, bonus: boosts, hunt, est, icons: freshIcons(), iconDbg,
       ultra: document.documentElement.classList.contains('modo-ultra'),
       gains: Object.assign({ page: PAGE }, gains), prey: s && s.connected ? preyStatus() : null,
       rare: rareGot, idleFor: hunted ? Date.now() - lastKillAt : 0, low: s && s.connected && itemList ? lowStock() : [],
@@ -514,11 +765,30 @@
     } else if (!on && lightStyle) { lightStyle.remove(); lightStyle = null; }
     return !!lightStyle;
   }
+  let lastRefusal = null;
+  // «Ir caçar»: o mesmo pedido que o jogo manda ao escolher uma hunt no mapa (o servidor decide: espera de troca, nível, combate).
+  // Só a pedido do clique do jogador; não entra no meio da Torre, do Safari, de boss, do místico nem da casa.
+  function goHunt(slug) {
+    if (!acc || !ws || ws.readyState !== 1) return { ok: false, why: 'conta desconectada' };
+    const h = huntList.get(String(slug));
+    if (!h) return { ok: false, why: 'hunt desconhecida para esta conta' };
+    if ((Number(acc.level) || 0) < (Number(h.nivel) || 0)) return { ok: false, why: 'precisa do nível ' + h.nivel + ' de treinador' };
+    if (acc.torre) return { ok: false, why: 'saia da Torre antes' };
+    if (acc.safari && acc.safari.dentro) return { ok: false, why: 'saia do Safari antes' };
+    if (acc.boss && acc.boss.arena) return { ok: false, why: 'saia da arena do boss antes' };
+    if (acc.mistico) return { ok: false, why: 'termine o evento místico antes' };
+    if (acc.casa && acc.casa.dentro) return { ok: false, why: 'saia da casa antes' };
+    if (acc.huntSlug === String(slug) && !acc.noCentro) return { ok: true, already: true };
+    lastRefusal = null;
+    ws.send(JSON.stringify({ t: 'hunt.select', slug: String(slug) }));
+    return { ok: true, sentAt: Date.now() };
+  }
+  function huntAnswer() { return { slug: acc ? acc.huntSlug || null : null, refusal: lastRefusal }; }
   function openPrey() { const el = document.querySelector('#cena-prey'); if (!el) return false; el.click(); return true; }
 
   Object.defineProperty(window, '__deckGame', {
     value: Object.freeze({
-      configure, summary, official, replayClick, setUltra, setLight, openPrey, loadPremium, unloadPremium,
+      configure, summary, official, replayClick, setUltra, setLight, openPrey, goHunt, huntAnswer, loadPremium, unloadPremium,
       setMotion(on) { reduceMotion = !!on; applyMotion(); return reduceMotion; },
     }),
   });

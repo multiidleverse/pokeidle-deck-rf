@@ -10,6 +10,7 @@ const ITEMS = { items: [
   { id: 202, name: 'Ultra Potion', category: 'heal', npcPrice: 40, healAmount: 400 },
   { id: 204, name: 'Ultimate Potion', category: 'heal', npcPrice: 150, healAmount: 3000 },
   { id: 300, name: 'Revive', category: 'revive', npcPrice: 200 },
+  { id: 500, name: 'Bag of Pollen', category: 'loot', npcPrice: 40 },
 ] };
 
 const PAGE = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>fake</title>
@@ -52,9 +53,20 @@ const PAGE = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>fake</titl
 
 export function start(port = 0) {
   const buys = [];
+  const selects = [];
   const hooks = [];
   const server = http.createServer((req, res) => {
     if (req.url.startsWith('/app')) { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(PAGE); return; }
+    if (req.url.startsWith('/hunt-analyser.mjs')) {
+      res.writeHead(200, { 'Content-Type': 'text/javascript' });
+      res.end('export function analisarHunt(h, ctx) { return { xpPokemonH: h.nivel * 1000, xpTreinadorH: h.nivel * 1000, goldH: h.nivel * 100, killsH: 1000 }; }');
+      return;
+    }
+    if (req.url.startsWith('/assets/creatures.json')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ creatures: [{ pokeId: 1, name: 'Oddish', type1: 'GRASS', type2: 'POISON' }, { pokeId: 2, name: 'Zubat', type1: 'POISON', type2: 'FLYING' }, { pokeId: 3, name: 'Onix', type1: 'ROCK', type2: 'GROUND' }] }));
+      return;
+    }
     if (req.url.startsWith('/assets/items.json')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(ITEMS)); return; }
     if (req.url.startsWith('/emit')) { const ok = emit(new URL(req.url, 'http://x').searchParams); res.writeHead(ok ? 200 : 404); res.end(String(ok)); return; }
     // feed da atualização automática: um "instalador" falso com o sha512 certo (o autoteste não instala)
@@ -98,6 +110,7 @@ releaseDate: '2026-12-08T00:00:00.000Z'
       case 'kill': battle([{ k: 'ataque', por: 'jogador' }, { k: 'morte', quem: 'selvagem', nome: 'Rattata', xpTreinador: 100, xpPokemon: 50, ouro: 250 }]); break;
       case 'shiny': battle([{ k: 'bola', shiny: true, sucesso: false, ballId: 4 }]); battle([{ k: 'bola', shiny: true, sucesso: true, ballId: 4 }]); break;
       case 'drop': battle([{ k: 'morte', quem: 'selvagem', xpTreinador: 10, ouro: 5, drops: [{ itemId: 70000, nome: 'Boss Token', qtd: 2 }, { itemId: 1, nome: 'Lixo', qtd: 1 }] }]); break;
+      case 'loot': battle([{ k: 'morte', quem: 'selvagem', xpTreinador: 100, ouro: 250, drops: [{ itemId: 500, nome: 'Bag of Pollen', qtd: 3 }] }]); break;
       case 'heal': battle([{ k: 'cura', itemId: 202 }, { k: 'revive', itemId: 300 }]); break;
       case 'market': ws.send(JSON.stringify({ t: 'mercado.favPreco', avisos: [{ anuncio: { ficha: { nome: 'Dratini', shiny: true }, preco: 900, moeda: 'ouro' }, de: { preco: 1200, moeda: 'ouro' } }] })); break;
       case 'caught': battle([{ k: 'capturado', pokemon: { nome: 'Pikachu', shiny: true, level: 12 } }]); break;
@@ -119,7 +132,9 @@ releaseDate: '2026-12-08T00:00:00.000Z'
       t: 'welcome',
       catalogoBolas: [{ id: 4, nome: 'Ultra Ball', priceGold: 30, compravel: true }, { id: 9, nome: 'Master Ball', priceGold: 0, compravel: false }],
       itensNossos: [],
-      estado: { ...st, activeId: 1, nick: `treinador${who}`, pokemons: [{ id: 1, maxHp: 1000 }],
+      tabelaTipos: {}, tiposBoost: [],
+      hunts: [{ slug: 'floresta', nome: 'Floresta', nivel: 10, especies: [{ pokeId: 1, pontos: 8 }] }, { slug: 'caverna', nome: 'Caverna', nivel: 20, especies: [{ pokeId: 2, pontos: 8 }] }, { slug: 'montanha', nome: 'Montanha', nivel: 30, especies: [{ pokeId: 3, pontos: 8 }] }],
+      estado: { ...st, activeId: 1, nick: `treinador${who}`, huntSlug: 'floresta', level: 25, pokemons: [{ id: 1, maxHp: 1000, nome: 'Charizard', level: 50 }],
         twitch: { vinculado: true, bonus: { xp: Date.now() + 2 * 3600000 }, oficiais: [{ login: 'CanalA', nome: 'Canal A', aoVivo: true, ativo: true, espectadores: 10 }, { login: 'canalb', nome: 'Canal B', aoVivo: false, ativo: true }] },
         kick: { vinculado: false, oficiais: [{ slug: 'kicka', nome: 'Kick A', aoVivo: true, ativo: false }] } },
     }));
@@ -129,6 +144,7 @@ releaseDate: '2026-12-08T00:00:00.000Z'
     ws.on('message', (raw) => {
       const m = JSON.parse(String(raw));
       if (m.t === 'auto.set') { st.automation = { ...m }; delete st.automation.t; ws.send(JSON.stringify({ t: 'estado', estado: { automation: st.automation } })); return; }
+      if (m.t === 'hunt.select') { selects.push({ who, slug: m.slug }); if (m.slug === 'caverna') { st.huntSlug = 'caverna'; ws.send(JSON.stringify({ t: 'estado', estado: { huntSlug: 'caverna' } })); } return; }
       if (m.t !== 'shop.buy') return;
       const price = m.kind === 'ball' ? 30 : (ITEMS.items.find((i) => i.id === m.id) || {}).npcPrice;
       const cost = price * m.qty;
@@ -141,5 +157,5 @@ releaseDate: '2026-12-08T00:00:00.000Z'
       ws.send(JSON.stringify({ t: 'estado', estado: { gold: st.gold, balls: st.balls, items: st.items } }));
     });
   });
-  return new Promise((res) => server.listen(port, '127.0.0.1', () => res({ server, port: server.address().port, buys })));
+  return new Promise((res) => server.listen(port, '127.0.0.1', () => res({ server, port: server.address().port, buys, selects })));
 }

@@ -47,6 +47,7 @@ $('#openLives').onclick = () => openLives();
 $('#openCentral').onclick = () => openCentral();
 $('#openRemoved').onclick = () => openRemoved();
 $('#openGains').onclick = () => openGains();
+$('#openHunts').onclick = () => openHunts();
 $('#openAlerts').onclick = () => openAlerts();
 $('#reloadAll').onclick = () => act('reloadAll');
 $('#muteAll').onclick = () => act('muteAll');
@@ -69,7 +70,7 @@ function renderBar() {
     $('#update').title = u.ready ? 'Fecha o deck, instala a versão nova e abre de novo'
       : u.downloading ? 'Baixando. Se travar, o clique abre a página da versão no GitHub' : 'Abre a página da versão nova no GitHub';
   }
-  $('#muteAll').textContent = on.length && on.every((a) => a.muted) ? '🔊 Todas' : '🔇 Todas';
+  $('#muteAll').textContent = on.length && on.every((a) => a.muted) ? '🔊' : '🔇';
   const off = $('#off');
   off.replaceChildren(...S.accounts.filter((a) => !a.enabled).map((a) =>
     h('button', { class: 'ghost', title: 'Ligar esta conta', onclick: () => act('toggleEnabled', a.id) }, `⏻ ${a.name}`)));
@@ -396,126 +397,465 @@ function openRestock(id) {
 }
 
 // ───────── lives ─────────
-function openLives() {
+function openLives(opts = {}) {
+  const SITES = ['twitch', 'kick'];
+  const NAME = { twitch: 'Twitch', kick: 'Kick' };
   openPanel('Lives da Twitch e da Kick', async (body) => {
     let c = await act('lives', 'getConfig');
+    let tab = opts.tab || 'resumo';
+    let sel = opts.acc || (c.accounts[0] && c.accounts[0].id) || null;
+    let copy = null; // { part: 'pinned' | 'redeem', ids: Set } enquanto a escolha de contas está aberta
+    let logQuery = '';
+    let logAcc = '';
+    const draft = { twitch: '', kick: '' };
+    let watching = null; // { id, site, channel, shot } — a telinha do que a conta assiste
+    let addOver = { scope: 'twitch' };
+
     const save = async () => {
       await act('lives', 'setConfig', { ...c, extras: { twitch: c.extras.twitch.join(' '), kick: c.extras.kick.join(' ') } });
       c = await act('lives', 'getConfig');
       draw();
     };
-    function siteChannels(site) {
+    const go = (t, id) => { tab = t; if (id) sel = id; copy = null; draw(); };
+    const cur = () => c.accounts.find((a) => a.id === sel) || c.accounts[0] || null;
+    const siteChannels = (site) => {
       const list = c.official[site].filter((s) => s.active).map((s) => s.channel);
       for (const x of c.extras[site]) if (!list.includes(x)) list.push(x);
       return list;
+    };
+    const rewardLabel = (key) => (c.rewards.find((r) => r.key === key) || {}).label || key;
+    const loginPill = (a, site) => (a.login[site] ? h('span', { class: 'pill' }, 'logado') : h('span', { class: 'pill live' }, 'sem login'));
+    const linkPill = (a, site) => h('span', { class: `pill ${a.linked[site] === false ? 'live' : ''}`, title: 'Vínculo da conta do site dentro do jogo' },
+      a.linked[site] == null ? 'vínculo: ?' : a.linked[site] ? 'vinculada no jogo' : 'não vinculada no jogo');
+    const stoppedOf = (a) => SITES.filter((site) => a.stopped[site]).map((site) => `${NAME[site]}: ${a.stopped[site]}`);
+    const sel2 = (value, options, onchange, title) => h('select', { title, onchange: (e) => onchange(e.target.value) },
+      options.map(([v, t]) => h('option', { value: v, selected: String(value) === String(v) ? 'selected' : null }, t)));
+
+    // O que precisa de ação: só vale com as lives ligadas.
+    function problems() {
+      if (!c.on) return [];
+      const out = [];
+      for (const a of c.accounts) {
+        const noLogin = SITES.filter((site) => a.sites[site] && c.perSite[site] > 0 && !a.login[site]);
+        if (noLogin.length) out.push({ text: `${a.name}: sem login na ${noLogin.map((s) => NAME[s]).join(' e na ')}, então não farma lá`, btn: 'Entrar', fix: () => go('contas', a.id) });
+        for (const site of SITES) {
+          if (!a.sites[site]) continue;
+          if (a.linked[site] === false) out.push({ text: `${a.name}: ${NAME[site]} não vinculada no jogo (vincule lá)`, btn: 'Ver conta', fix: () => go('contas', a.id) });
+          if (a.stopped[site]) out.push({ text: `${a.name}: resgate da ${NAME[site]} parado — ${a.stopped[site]}`, btn: 'Ver conta', fix: () => go('contas', a.id) });
+        }
+      }
+      return out;
     }
-    function accountBox(a) {
-      const sites = ['twitch', 'kick'];
+
+    // ───── telinha ao vivo ─────
+    async function snap() {
+      if (!watching) return;
+      const w = watching;
+      const r = await act('lives', 'snapshot', w.id, w.site, w.channel);
+      if (watching !== w) return;
+      w.shot = r; w.tried = true;
+      const img = body.querySelector('#watchImg');
+      if (img && r) img.src = r.url; else if (!img) draw();
+    }
+    function watchBox() {
+      if (!watching) return null;
+      const who = (c.accounts.find((a) => a.id === watching.id) || {}).name || '';
+      return h('div', { class: 'box' },
+        h('div', { class: 'row' }, h('h3', {}, `Ao vivo: ${watching.channel} (${NAME[watching.site]}, ${who})`), h('button', { onclick: () => { watching = null; draw(); } }, 'Fechar')),
+        watching.shot ? h('img', { id: 'watchImg', class: 'watch', src: watching.shot.url }) : h('div', { class: 'muted' }, watching.tried ? 'Esse player não está tocando agora.' : 'Pegando um quadro do player…'),
+        h('div', { class: 'muted' }, 'É uma foto do player escondido, atualizada a cada poucos segundos (o player roda a 1 quadro por segundo, sem som).'));
+    }
+
+    // ───── aba Resumo ─────
+    function slotPills(a, site) {
+      const n = c.perSite[site];
+      if (!a.sites[site]) return h('span', { class: 'muted' }, 'desligada nesta conta');
+      if (!n) return h('span', { class: 'muted' }, 'sem vagas (ajuste na aba Streamers)');
+      if (!a.login[site]) return h('span', { class: 'muted' }, 'não farma');
+      const live = ((a.live && a.live[site]) || []).slice(0, n);
+      const pills = live.map((s) => h('button', { class: `pill ${s.playing ? 'on' : ''}`, title: `${s.why || ''} — clique para ver o que está passando`.replace(/^ — /, ''),
+        onclick: () => { watching = { id: a.id, site, channel: s.channel, shot: null }; snap(); draw(); } }, `${s.playing ? '● ' : '○ '}${s.channel}`));
+      const free = Math.max(0, n - live.length);
+      if (free) pills.push(h('span', { class: 'muted' }, free === 1 ? '1 vaga livre' : `${free} vagas livres`));
+      return pills;
+    }
+    function redeemLine(a) {
+      const stopped = stoppedOf(a);
+      if (stopped.length) return h('div', { class: 'row warn' }, `Resgate parado — ${stopped.join(' · ')}`);
+      if (!a.redeem.on) return h('div', { class: 'row muted' }, 'Resgate sozinho: desligado');
+      return h('div', { class: 'row muted' }, `Resgate sozinho: ${rewardLabel(a.redeem.reward)}, ${a.redeem.pack === 'min' ? 'menor pacote' : 'maior pacote'}, ${a.redeem.when === 'ending' ? 'só quando o bônus estiver acabando' : 'assim que o saldo der'}`);
+    }
+    function summaryCard(a) {
       return h('div', { class: 'box' },
         h('h3', {}, a.name),
-        ...sites.map((site) => h('div', { class: 'row' },
-          chk(site === 'twitch' ? 'Twitch' : 'Kick', a.sites[site], (v) => { a.sites[site] = v; save(); }),
-          a.login[site] ? h('span', { class: 'pill' }, 'logado') : h('span', { class: 'pill live' }, 'sem login'),
-          h('span', { class: `pill ${a.linked[site] === false ? 'live' : ''}`, title: 'Vínculo da conta do site dentro do jogo' }, a.linked[site] == null ? 'vínculo: ?' : a.linked[site] ? 'vinculada no jogo' : 'não vinculada no jogo'),
-          h('button', { onclick: () => act('lives', 'login', a.id, site) }, a.login[site] ? 'Trocar login' : `Entrar na ${site === 'twitch' ? 'Twitch' : 'Kick'}`),
-          h('button', { title: 'Usar o login do seu navegador normal', onclick: () => openLivesImport(a, site) }, '🔑 Importar'),
-          ...Array.from({ length: c.perSite[site] }, (_, i) => h('select', { title: `Vaga ${i + 1}: fixar canal`, onchange: (e) => { a.pinned[site][i] = e.target.value || null; save(); } },
-            h('option', { value: '' }, `vaga ${i + 1}: automática`),
-            siteChannels(site).map((ch) => h('option', { value: ch, selected: a.pinned[site][i] === ch ? 'selected' : null }, ch)))))),
-        ...['twitch', 'kick'].filter((site) => a.stopped[site]).map((site) => h('div', { class: 'row', style: 'color:var(--warn)' }, `${site === 'twitch' ? 'Twitch' : 'Kick'}: resgate parado — ${a.stopped[site]}`)),
+        ...SITES.map((site) => h('div', { class: 'row' }, h('b', {}, `${NAME[site]}:`), loginPill(a, site), linkPill(a, site), slotPills(a, site))),
+        redeemLine(a),
+        h('div', { class: 'row' }, h('button', { onclick: () => go('contas', a.id) }, 'Configurar')));
+    }
+    function summaryTab() {
+      const list = problems();
+      return [
+        watchBox(),
+        h('div', { class: 'box' },
+          h('div', { class: 'row' }, chk(h('b', {}, 'Lives ligadas'), c.on, (v) => { c.on = v; save(); }),
+            !c.on ? null : h('button', { title: 'Fecha os players por um tempo e volta sozinho', onclick: async () => { await act('lives', 'pause', c.pausedUntil ? 0 : 60); c = await act('lives', 'getConfig'); draw(); } },
+              c.pausedUntil ? `Retomar agora (pausadas até ${hhmm(c.pausedUntil)})` : '⏸ Pausar por 1 h'),
+            chk('Pegar o baú da Twitch sozinho', c.autoClaim, (v) => { c.autoClaim = v; save(); })),
+          h('div', { class: 'muted' }, c.on
+            ? 'Os players tocam escondidos e mudos, na sessão de cada conta. Se um canal sai do ar, outro cobre a vaga.'
+            : 'As lives estão desligadas: nenhum player abre até você ligar.')),
+        list.length ? h('div', { class: 'box alert' }, h('h3', {}, 'Precisa de você'),
+          list.map((p) => h('div', { class: 'row' }, p.text, h('button', { onclick: p.fix }, p.btn))),
+          h('div', { class: 'muted' }, 'Não quer lives numa conta? Desmarque a Twitch ou a Kick dela em Contas → Login e o aviso some.')) : null,
+        c.accounts.length ? h('div', { class: 'cols' }, c.accounts.map(summaryCard)) : h('div', { class: 'muted' }, 'Nenhuma conta ainda.'),
+      ];
+    }
+
+    // ───── aba Contas ─────
+    function copyControl(part, a) {
+      const others = c.accounts.filter((x) => x.id !== a.id);
+      if (!others.length) return null;
+      if (!copy || copy.part !== part) {
+        return h('div', { class: 'row' }, h('button', { onclick: () => { copy = { part, ids: new Set(others.map((x) => x.id)) }; draw(); } }, 'Copiar para outras contas…'));
+      }
+      return h('div', { class: 'row' }, 'Copiar para:',
+        others.map((x) => chk(x.name, copy.ids.has(x.id), (v) => { if (v) copy.ids.add(x.id); else copy.ids.delete(x.id); })),
+        h('button', { class: 'primary', onclick: () => applyCopy(part, a) }, 'Copiar'),
+        h('button', { onclick: () => { copy = null; draw(); } }, 'Cancelar'));
+    }
+    function applyCopy(part, a) {
+      const targets = c.accounts.filter((x) => x.id !== a.id && copy.ids.has(x.id));
+      if (!targets.length) return;
+      const what = part === 'pinned' ? 'as vagas fixas' : 'a configuração do resgate';
+      if (!confirm(`Copiar ${what} de ${a.name} para ${targets.map((t) => t.name).join(', ')}? O que elas têm hoje será trocado.`)) return;
+      for (const t of targets) {
+        if (part === 'pinned') t.pinned = { twitch: [...a.pinned.twitch], kick: [...a.pinned.kick] };
+        else t.redeem = JSON.parse(JSON.stringify(a.redeem));
+      }
+      copy = null;
+      save();
+    }
+    function loginBox(a) {
+      return h('div', { class: 'box' }, h('h3', {}, 'Login'),
+        ...SITES.map((site) => h('div', { class: 'row' },
+          chk(NAME[site], a.sites[site], (v) => { a.sites[site] = v; save(); }),
+          loginPill(a, site), linkPill(a, site),
+          h('button', { onclick: () => act('lives', 'login', a.id, site) }, a.login[site] ? 'Trocar login' : `Entrar na ${NAME[site]}`),
+          h('button', { title: 'Usar o login do seu navegador normal', onclick: () => openLivesImport(a, site) }, '🔑 Importar'))),
+        h('div', { class: 'muted' }, 'Cada conta do jogo junta os pontos da conta da Twitch/Kick que está logada nela: use um login diferente por conta.'));
+    }
+    function slotsBox(a) {
+      return h('div', { class: 'box' }, h('h3', {}, 'Vagas (canal fixo)'),
+        ...SITES.map((site) => h('div', { class: 'row' }, h('b', {}, `${NAME[site]}:`),
+          c.perSite[site] > 0
+            ? Array.from({ length: c.perSite[site] }, (_, i) => sel2(a.pinned[site][i] || '',
+              [['', `vaga ${i + 1}: automática`], ...siteChannels(site).map((ch) => [ch, ch])],
+              (v) => { a.pinned[site][i] = v || null; save(); }, `Vaga ${i + 1}: fixar canal`))
+            : h('span', { class: 'muted' }, 'sem vagas (ajuste na aba Streamers)'))),
+        copyControl('pinned', a));
+    }
+    function redeemBox(a) {
+      return h('div', { class: 'box' }, h('h3', {}, 'Resgate automático'),
+        stoppedOf(a).map((t) => h('div', { class: 'row warn' }, `Parado — ${t}`)),
         h('div', { class: 'row' },
           chk('Resgatar sozinho', a.redeem.on, (v) => { a.redeem.on = v; save(); }),
-          h('select', { onchange: (e) => { a.redeem.reward = e.target.value; save(); } }, c.rewards.map((r) => h('option', { value: r.key, selected: a.redeem.reward === r.key ? 'selected' : null }, r.label))),
-          h('select', { onchange: (e) => { a.redeem.pack = e.target.value; save(); } },
-            h('option', { value: 'max', selected: a.redeem.pack === 'max' ? 'selected' : null }, 'maior pacote que o saldo paga'),
-            h('option', { value: 'min', selected: a.redeem.pack === 'min' ? 'selected' : null }, 'menor pacote')),
-          h('select', { title: 'As horas de bônus se somam: gastar logo não desperdiça', onchange: (e) => { a.redeem.when = e.target.value; save(); } },
-            h('option', { value: 'always', selected: a.redeem.when !== 'ending' ? 'selected' : null }, 'assim que o saldo der'),
-            h('option', { value: 'ending', selected: a.redeem.when === 'ending' ? 'selected' : null }, 'só quando o bônus estiver acabando'))));
+          sel2(a.redeem.reward, c.rewards.map((r) => [r.key, r.label]), (v) => { a.redeem.reward = v; save(); }),
+          sel2(a.redeem.pack, [['max', 'maior pacote que o saldo paga'], ['min', 'menor pacote']], (v) => { a.redeem.pack = v; save(); }),
+          sel2(a.redeem.when === 'ending' ? 'ending' : 'always', [['always', 'assim que o saldo der'], ['ending', 'só quando o bônus estiver acabando']],
+            (v) => { a.redeem.when = v; save(); }, 'As horas de bônus se somam: gastar logo não desperdiça')),
+        overridesBox(a),
+        copyControl('redeem', a));
     }
+    function overridesBox(a) {
+      const over = a.redeem.over || (a.redeem.over = {});
+      const keys = Object.keys(over).sort();
+      const scopes = [['twitch', 'Twitch inteira'], ['kick', 'Kick inteira'], ...SITES.flatMap((site) => siteChannels(site).map((ch) => [`${site}:${ch}`, `${NAME[site]} · ${ch}`]))].filter(([k]) => !(k in over));
+      const label = (k) => { const [site, ch] = k.split(':'); return ch ? `${NAME[site]} · ${ch}` : `${NAME[site]} inteira`; };
+      const base = (k) => ({ ...a.redeem, ...(over[k.split(':')[0]] || {}), ...(k.includes(':') ? {} : {}) });
+      return h('div', { class: 'sub' }, h('b', {}, 'Exceções por plataforma ou por canal'),
+        h('div', { class: 'muted' }, 'Valem em cima da configuração da conta: a do canal vale mais que a da plataforma. O que você não mudar aqui segue a conta.'),
+        keys.map((k) => { const o = over[k]; const eff = { ...base(k), ...o };
+          return h('div', { class: 'row' }, h('b', {}, label(k)),
+            chk('Resgatar', eff.on, (v) => { o.on = v; save(); }),
+            sel2(eff.reward, c.rewards.map((r) => [r.key, r.label]), (v) => { o.reward = v; save(); }),
+            sel2(eff.pack, [['max', 'maior pacote'], ['min', 'menor pacote']], (v) => { o.pack = v; save(); }),
+            sel2(eff.when === 'ending' ? 'ending' : 'always', [['always', 'assim que o saldo der'], ['ending', 'só quando o bônus estiver acabando']], (v) => { o.when = v; save(); }),
+            h('button', { title: 'Voltar a seguir a conta', onclick: () => { delete over[k]; save(); } }, '✕')); }),
+        scopes.length ? h('div', { class: 'row' }, sel2(scopes.some(([k]) => k === addOver.scope) ? addOver.scope : scopes[0][0], scopes, (v) => { addOver.scope = v; }),
+          h('button', { onclick: () => { const k = scopes.some(([x]) => x === addOver.scope) ? addOver.scope : scopes[0][0]; over[k] = { on: a.redeem.on, reward: a.redeem.reward, pack: a.redeem.pack, when: a.redeem.when === 'ending' ? 'ending' : 'always' }; save(); } }, 'Adicionar exceção')) : null);
+    }
+    function accountsTab() {
+      const a = cur();
+      if (!a) return h('div', { class: 'muted' }, 'Nenhuma conta ainda.');
+      return [
+        h('div', { class: 'row' }, 'Conta:', sel2(a.id, c.accounts.map((x) => [x.id, x.name]), (v) => go('contas', v))),
+        loginBox(a), slotsBox(a), redeemBox(a),
+      ];
+    }
+
+    // ───── aba Streamers ─────
     function officialRow(site) {
       const list = c.official[site];
       if (!list.length) return h('span', { class: 'muted' }, 'ainda sem a lista do jogo (abra uma conta logada)');
       return list.filter((s) => s.active).map((s) => h('span', { class: `pill ${s.live ? 'live' : ''}`, style: 'margin-right:4px' }, `${s.live ? '● ' : ''}${s.name || s.channel}`));
     }
-    function draw() {
-      redrawPanel(body,
-        h('div', { class: 'box' },
-          h('div', { class: 'row' }, chk(h('b', {}, 'Lives ligadas'), c.on, (v) => { c.on = v; save(); }),
-            !c.on ? null : h('button', { title: 'Fecha os players por um tempo e volta sozinho', onclick: async () => { await act('lives', 'pause', c.pausedUntil ? 0 : 60); c = await act('lives', 'getConfig'); draw(); } },
-              c.pausedUntil ? `Retomar agora (pausadas até ${hhmm(c.pausedUntil)})` : '⏸ Pausar por 1 h')),
-          h('div', { class: 'row' }, 'Vagas por conta: Twitch', h('select', { onchange: (e) => { c.perSite.twitch = Number(e.target.value); save(); } }, [0, 1, 2, 3, 4].map((n) => h('option', { value: n, selected: c.perSite.twitch === n ? 'selected' : null }, n))),
-            'Kick', h('select', { onchange: (e) => { c.perSite.kick = Number(e.target.value); save(); } }, [0, 1, 2, 3, 4].map((n) => h('option', { value: n, selected: c.perSite.kick === n ? 'selected' : null }, n))),
-            chk('Pegar o baú da Twitch sozinho', c.autoClaim, (v) => { c.autoClaim = v; save(); })),
-          h('div', { class: 'muted' }, 'Os players tocam escondidos e mudos, na sessão de cada conta. Os canais vêm da lista oficial do jogo (os no ar com o bônus ligado); se um sai do ar, outro cobre a vaga.')),
+    function extrasRow(site) {
+      const add = () => {
+        const parts = draft[site].split(/[\s,;]+/).filter(Boolean);
+        if (!parts.length) return;
+        c.extras[site] = [...c.extras[site], ...parts];
+        draft[site] = '';
+        save();
+      };
+      return h('div', { class: 'row' }, h('b', {}, `${NAME[site]}:`),
+        c.extras[site].map((ch) => h('span', { class: 'chip' }, ch,
+          h('button', { title: 'Tirar este canal', onclick: () => { c.extras[site] = c.extras[site].filter((x) => x !== ch); save(); } }, '✕'))),
+        h('input', { type: 'text', placeholder: 'canal ou link', value: draft[site], oninput: (e) => { draft[site] = e.target.value; },
+          onkeydown: (e) => { if (e.key === 'Enter') add(); } }),
+        h('button', { onclick: add }, 'Adicionar'));
+    }
+    function streamersTab() {
+      const slots = [0, 1, 2, 3, 4].map((n) => [n, n]);
+      return [
+        h('div', { class: 'box' }, h('h3', {}, 'Vagas por conta'),
+          h('div', { class: 'row' }, 'Twitch', sel2(c.perSite.twitch, slots, (v) => { c.perSite.twitch = Number(v); save(); }),
+            'Kick', sel2(c.perSite.kick, slots, (v) => { c.perSite.kick = Number(v); save(); })),
+          h('div', { class: 'muted' }, 'Quantos players cada conta abre por site. Os canais vêm da lista oficial do jogo (os no ar com o bônus ligado) ou das vagas fixas.')),
         h('div', { class: 'box' }, h('h3', {}, 'Streamers oficiais'),
-          h('div', { class: 'row' }, h('b', {}, 'Twitch: '), officialRow('twitch')),
-          h('div', { class: 'row' }, h('b', {}, 'Kick: '), officialRow('kick')),
-          h('div', { class: 'row' }, 'Canais extras (fora da lista do jogo):'),
-          h('div', { class: 'cols' },
-            h('textarea', { placeholder: 'Twitch: canais separados por espaço', onchange: (e) => { c.extras.twitch = e.target.value.split(/\s+/).filter(Boolean); save(); } }, c.extras.twitch.join(' ')),
-            h('textarea', { placeholder: 'Kick: canais separados por espaço', onchange: (e) => { c.extras.kick = e.target.value.split(/\s+/).filter(Boolean); save(); } }, c.extras.kick.join(' ')))),
-        h('div', { class: 'cols' }, c.accounts.map(accountBox)),
-        h('div', { class: 'box' }, h('h3', {}, 'Registro'), h('div', { class: 'log' }, c.log.slice().reverse().join('\n') || 'nada ainda')),
-      );
+          ...SITES.map((site) => h('div', { class: 'row' }, h('b', {}, `${NAME[site]}:`), officialRow(site)))),
+        h('div', { class: 'box' }, h('h3', {}, 'Canais extras (fora da lista do jogo)'), ...SITES.map(extrasRow)),
+      ];
+    }
+
+    // ───── aba Registro ─────
+    function logLines() {
+      const q = logQuery.trim().toLowerCase();
+      const name = logAcc ? (c.accounts.find((a) => a.id === logAcc) || {}).name : '';
+      const lines = c.log.slice().reverse().filter((l) => (!q || l.toLowerCase().includes(q)) && (!name || l.includes(name)));
+      return lines.join('\n') || (c.log.length ? 'nada com esse filtro' : 'nada ainda');
+    }
+    function logTab() {
+      return h('div', { class: 'box' },
+        h('div', { class: 'row' },
+          h('input', { type: 'text', placeholder: 'Buscar no registro', value: logQuery, oninput: (e) => { logQuery = e.target.value; const l = body.querySelector('.log'); if (l) l.textContent = logLines(); } }),
+          sel2(logAcc, [['', 'todas as contas'], ...c.accounts.map((a) => [a.id, a.name])], (v) => { logAcc = v; draw(); })),
+        h('div', { class: 'log' }, logLines()));
+    }
+
+    function draw() {
+      const n = problems().length;
+      const tabs = [['resumo', n ? `Resumo (${n})` : 'Resumo'], ['contas', 'Contas'], ['streamers', 'Streamers'], ['registro', 'Registro']];
+      const content = { resumo: summaryTab, contas: accountsTab, streamers: streamersTab, registro: logTab }[tab]();
+      redrawPanel(body,
+        h('div', { class: 'tabs' }, tabs.map(([k, t]) => h('button', { class: tab === k ? 'on' : '', onclick: () => go(k) }, t))),
+        ...[content].flat().filter(Boolean));
     }
     draw();
     panel.timer = setInterval(async () => {
       if (document.activeElement && document.activeElement.closest('#panelBody') && document.activeElement.tagName !== 'BUTTON') return;
       c = await act('lives', 'getConfig');
+      if (watching) await snap();
       draw();
-    }, 5000);
+    }, 3000);
   });
 }
 
 // ───────── central ─────────
-function openCentral() {
+function openCentral(opts = {}) {
   if (!S.accounts.length) return;
-  let cur = S.accounts[0].id;
+  const SITES = ['twitch', 'kick'];
+  const NAME = { twitch: 'Twitch', kick: 'Kick' };
+  let tab = opts.tab || 'conta';
+  let cur = opts.acc || S.accounts[0].id;
   openPanel('Central das lives', (body) => {
-    let data = null;
-    let busy = false;
-    async function load(refresh) {
-      busy = refresh;
-      draw();
-      data = await act('lives', 'central', cur, refresh);
-      busy = false;
+    const datas = {}; // central() de cada conta
+    let cfg = null;
+    let busy = null; // texto de progresso
+    let armed = null; // chave do pacote esperando "Sim / Não"
+    const results = {}; // resultado por linha
+    const multi = { running: false, armed: false };
+
+    // Só entram as contas com Twitch ou Kick ligados (o que foi desmarcado em Lives → Contas não aparece aqui).
+    const eligible = () => {
+      if (!cfg) return S.accounts;
+      const on = new Set(cfg.accounts.filter((a) => a.sites.twitch || a.sites.kick).map((a) => a.id));
+      return S.accounts.filter((a) => on.has(a.id));
+    };
+    const picker = (selected, onPick) => h('select', { onchange: (e) => onPick(e.target.value) },
+      eligible().map((a) => h('option', { value: a.id, selected: a.id === selected ? 'selected' : null }, a.name)));
+    const accName = (id) => (S.accounts.find((a) => a.id === id) || {}).name || id;
+    const readAt = (d) => {
+      let t = 0;
+      for (const site of SITES) for (const ch of (d && d.sites[site].channels) || []) if (ch.at > t) t = ch.at;
+      return t;
+    };
+    const ago = (t) => {
+      if (!t) return 'nunca lido';
+      const m = Math.floor((Date.now() - t) / 60000);
+      return m < 1 ? 'lido agora há pouco' : m < 60 ? `lido há ${m} min` : `lido há ${Math.floor(m / 60)} h`;
+    };
+    const shown = (ch, id, site) => ch.live || (ch.points || 0) > 0 || !!(id && slotOf(id, site, ch.channel)); // só canal no ar, com saldo ou sendo assistido
+    // Canais que alguma conta está assistindo agora (vagas dos players).
+    const watchedKeys = () => {
+      const set = new Set();
+      for (const a of (cfg ? cfg.accounts : [])) for (const site of SITES) for (const s of (a.live && a.live[site]) || []) if (s.playing) set.add(`${site}:${s.channel}`);
+      return set;
+    };
+    // O que esta conta está assistindo agora e o que o resgate sozinho faz em cada canal.
+    const slotOf = (id, site, channel) => { const a = cfg && cfg.accounts.find((x) => x.id === id); return a && ((a.live && a.live[site]) || []).find((s) => s.channel === channel) || null; };
+    const autoOf = (id, site, channel) => {
+      const a = cfg && cfg.accounts.find((x) => x.id === id);
+      if (!a) return null;
+      const over = a.redeem.over || {};
+      const key = `${site}:${channel}`;
+      const eff = { ...a.redeem, ...(over[site] || {}), ...(over[key] || {}) };
+      return { eff, from: key in over ? 'canal' : site in over ? 'plataforma' : 'conta', mine: key in over };
+    };
+    async function setAuto(id, site, channel, value) {
+      const a = cfg.accounts.find((x) => x.id === id);
+      const over = a.redeem.over = a.redeem.over || {};
+      const key = `${site}:${channel}`;
+      if (value === '') delete over[key];
+      else if (value === 'off') over[key] = { ...(over[key] || {}), on: false };
+      else over[key] = { ...(over[key] || {}), on: true, reward: value };
+      await act('lives', 'setConfig', { ...cfg, extras: { twitch: cfg.extras.twitch.join(' '), kick: cfg.extras.kick.join(' ') } });
+      cfg = await act('lives', 'getConfig');
       draw();
     }
+    const cleanTitle = (t) => t.replace(/pok[eé]idle/ig, '').replace(/[-–|:]+/g, ' ').replace(/\s+/g, ' ').trim();
+    async function loadOne(id, refresh) { datas[id] = await act('lives', 'central', id, refresh); }
+    async function load(refresh, ids) {
+      const list = ids || [cur];
+      for (let i = 0; i < list.length; i++) {
+        if (refresh) { busy = list.length > 1 ? `Lendo ${accName(list[i])} (${i + 1} de ${list.length})…` : 'Lendo os canais…'; draw(); }
+        await loadOne(list[i], refresh);
+      }
+      cfg = await act('lives', 'getConfig');
+      const ok = eligible();
+      if (ok.length && !ok.some((a) => a.id === cur)) { cur = ok[0].id; if (!datas[cur]) await loadOne(cur, false); }
+      busy = null;
+      draw();
+    }
+    const autoLine = (id) => {
+      const a = cfg && cfg.accounts.find((x) => x.id === id);
+      if (!a) return null;
+      const labels = (cfg.rewards || []).reduce((m, r) => { m[r.key] = r.label; return m; }, {});
+      const stop = a.stopped.twitch || a.stopped.kick;
+      const txt = !a.redeem.on ? 'Resgate sozinho: desligado' : `Resgate sozinho: ligado (${labels[a.redeem.reward] || a.redeem.reward}, ${a.redeem.pack === 'min' ? 'menor' : 'maior'} pacote)`;
+      return h('div', { class: 'row muted' }, txt, stop ? h('span', { class: 'pill' }, `parado: ${a.stopped.twitch || a.stopped.kick}`) : null);
+    };
+
+    // ───── aba Por conta ─────
     function packs(site, ch, kind) {
-      const list = (ch.rewards && ch.rewards[kind]) || [];
       if (!ch.rewards) return h('span', { class: 'muted' }, '—');
+      const list = ch.rewards[kind] || [];
       if (!list.length) return h('span', { class: 'muted' }, 'não tem');
       return list.map((r) => {
         const afford = ch.points != null && ch.points >= r.cost && !r.blocked;
-        return h('button', { class: `pack ${afford ? 'afford' : ''}`, disabled: !afford, title: r.blocked || r.title,
-          onclick: async () => {
-            if (!confirm(`Resgatar "${r.title}" em ${ch.channel} por ${fmt(r.cost)} pontos?`)) return;
-            const out = await act('lives', 'redeem', cur, site, ch.channel, kind, r.id);
-            alert(out && out.redeemed ? 'Resgatado.' : `Não deu: ${(out && out.error) || 'sem resposta'}`);
-            load(false);
-          } }, `${r.title.replace(/pok[eé]idle/ig, '').replace(/[-–|:]+/g, ' ').trim().slice(0, 22)} · ${fmt(r.cost)}`);
+        const key = `${cur}:${site}:${ch.channel}:${kind}:${r.id}`;
+        if (armed === key) {
+          return h('span', { class: 'chip' }, `Resgatar por ${fmt(r.cost)}?`,
+            h('button', { class: 'primary', onclick: async () => {
+              armed = null;
+              results[`${cur}:${site}:${ch.channel}`] = 'resgatando…'; draw();
+              const out = await act('lives', 'redeem', cur, site, ch.channel, kind, r.id);
+              results[`${cur}:${site}:${ch.channel}`] = out && out.redeemed ? 'Resgatado ✓' : `Não deu: ${(out && out.error) || 'sem resposta'}`;
+              await loadOne(cur, false); draw();
+            } }, 'Sim'),
+            h('button', { onclick: () => { armed = null; draw(); } }, 'Não'));
+        }
+        return h('button', { class: `pack ${afford ? 'afford' : ''}`, disabled: !afford, title: r.blocked || r.title, onclick: () => { armed = key; draw(); } },
+          `${cleanTitle(r.title)} · ${fmt(r.cost)}`);
       });
     }
-    function draw() {
-      const kids = [h('div', { class: 'row' }, 'Conta:', accountPicker(cur, (v) => { cur = v; load(false); }),
-        h('button', { class: 'primary', disabled: busy, onclick: () => load(true) }, busy ? 'Lendo os canais…' : 'Atualizar saldos'),
-        h('span', { class: 'muted' }, 'Lê o saldo e os pacotes de cada canal oficial, pela sessão desta conta.'))];
-      if (data) {
-        for (const site of ['twitch', 'kick']) {
-          const s = data.sites[site];
-          kids.push(h('div', { class: 'box' }, h('h3', {}, site === 'twitch' ? 'Twitch' : 'Kick', s.login ? '' : ' — sem login nesta conta'),
-            s.channels.length ? h('table', {},
-              h('tr', {}, h('th', {}, 'Canal'), h('th', {}, 'Pontos'), ...data.rewards.map((r) => h('th', {}, r))),
-              s.channels.map((ch) => h('tr', {},
-                h('td', {}, ch.live ? h('span', { class: 'pill live' }, '● ao vivo') : null, ' ', ch.name || ch.channel, ch.error ? h('div', { class: 'muted' }, ch.error) : null),
-                h('td', { class: 'num' }, fmt(ch.points)),
-                ...data.rewards.map((_, kind) => h('td', {}, packs(site, ch, kind)))))) : h('div', { class: 'muted' }, 'sem canais (a lista vem do jogo)')));
+    function autoLine2(site, ch) {
+      // Sem pontos e sem player tocando, não há o que resgatar: nada para configurar aqui.
+      if (!((ch.points || 0) > 0 || slotOf(cur, site, ch.channel))) return null;
+      const x = autoOf(cur, site, ch.channel);
+      if (!x) return null;
+      const labels = (cfg.rewards || []).reduce((m, rw) => { m[rw.key] = rw.label; return m; }, {});
+      const sel = !x.mine ? '' : x.eff.on ? x.eff.reward : 'off';
+      return h('div', { class: 'auto-line' }, h('span', { class: x.eff.on ? 'on-txt' : 'muted' }, x.eff.on ? `⚡ resgata ${labels[x.eff.reward] || x.eff.reward} sozinho` : 'resgate sozinho desligado'),
+        h('span', { class: 'muted' }, x.mine ? ' (só este canal)' : x.from === 'plataforma' ? ` (regra da ${NAME[site]})` : ' (regra da conta)'),
+        h('select', { title: 'Resgate sozinho neste canal', onchange: (e) => setAuto(cur, site, ch.channel, e.target.value) },
+          [['', 'automático'], ['off', 'não resgatar'], ...(cfg.rewards || []).map((rw) => [rw.key, `resgatar ${rw.label}`])].map(([v, tx]) => h('option', { value: v, selected: v === sel ? 'selected' : null }, tx))));
+    }
+    function contaTab() {
+      const d = datas[cur];
+      const kids = [h('div', { class: 'row' }, 'Conta:', picker(cur, (v) => { cur = v; armed = null; load(false); }),
+        h('button', { class: 'primary', disabled: !!busy, onclick: () => load(true) }, busy || 'Atualizar saldos'),
+        h('span', { class: 'muted' }, ago(readAt(d)), ' · atualiza sozinha a cada 10 min')), autoLine(cur)];
+      if (!d) return kids;
+      for (const site of SITES) {
+        const s = d.sites[site];
+        const watchedNow = (ch) => { const sl = slotOf(cur, site, ch.channel); return sl ? (sl.playing ? 2 : 1) : 0; };
+        const chans = s.channels.filter((ch) => shown(ch, cur, site)).sort((a, b) => watchedNow(b) - watchedNow(a) || (b.live ? 1 : 0) - (a.live ? 1 : 0) || (b.points || 0) - (a.points || 0));
+        kids.push(h('div', { class: 'box' }, h('h3', {}, NAME[site], s.login ? '' : ' — sem login nesta conta'),
+          chans.length ? h('table', {},
+            h('tr', {}, h('th', {}, 'Canal'), h('th', {}, 'Pontos'), ...d.rewards.map((r) => h('th', {}, r))),
+            chans.map((ch) => h('tr', { class: watchedNow(ch) === 2 ? 'watching' : '' },
+              h('td', {}, ch.live ? h('span', { class: 'pill live' }, '● ao vivo') : null, ' ', ch.name || ch.channel,
+                watchedNow(ch) === 2 ? h('span', { class: 'pill on', title: 'O player desta conta está tocando este canal' }, '▶ assistindo') : watchedNow(ch) === 1 ? h('span', { class: 'pill', title: 'O player está abrindo' }, 'abrindo…') : null,
+                autoLine2(site, ch),
+                ch.error ? h('div', { class: 'muted' }, ch.error) : null,
+                results[`${cur}:${site}:${ch.channel}`] ? h('div', { class: 'muted' }, results[`${cur}:${site}:${ch.channel}`]) : null),
+              h('td', { class: 'num' }, fmt(ch.points)),
+              ...d.rewards.map((_, kind) => h('td', { class: 'packs' }, packs(site, ch, kind)))))) : h('div', { class: 'muted' }, d.rewards && s.channels.length ? 'nenhum canal no ar nem com pontos' : 'sem canais (a lista vem do jogo)')));
+      }
+      return kids;
+    }
+
+    // ───── aba Todas as contas ─────
+    function matrixRows() {
+      const rows = new Map();
+      for (const a of eligible()) {
+        const d = datas[a.id];
+        for (const site of SITES) for (const ch of (d ? d.sites[site].channels : [])) {
+          const k = `${site}:${ch.channel}`;
+          if (!rows.has(k)) rows.set(k, { key: k, site, channel: ch.channel, name: ch.name || ch.channel, live: false, cells: {} });
+          const r = rows.get(k);
+          r.live = r.live || ch.live;
+          r.any = r.any || shown(ch, a.id, site);
+          r.cells[a.id] = { points: ch.points, login: d.sites[site].login, ch };
         }
       }
-      body.replaceChildren(...kids);
+      return [...rows.values()].filter((r) => r.any).sort((a, b) => a.site.localeCompare(b.site) || (b.live ? 1 : 0) - (a.live ? 1 : 0) || a.name.localeCompare(b.name));
     }
-    load(false);
+    const sel2opt = (value, options, onchange) => h('select', { onchange: (e) => onchange(e.target.value) },
+      options.map(([v, t]) => h('option', { value: v, selected: String(v) === String(value) ? 'selected' : null }, t)));
+    function todasTab() {
+      const rows = matrixRows();
+      const unread = eligible().filter((a) => !readAt(datas[a.id]));
+      const val = (c) => (c && c.login && c.points) || 0;
+      const colTotal = (id) => rows.reduce((s, r) => s + val(r.cells[id]), 0);
+      const kids = [h('div', { class: 'row' },
+        h('button', { class: 'primary', disabled: !!busy || multi.running, onclick: () => load(true, eligible().map((a) => a.id)) }, busy || 'Atualizar todas'),
+        h('span', { class: 'muted' }, unread.length ? `Sem leitura: ${unread.map((a) => a.name).join(', ')}` : 'Todas as contas já foram lidas nesta sessão.'))];
+      if (!rows.length) { kids.push(h('div', { class: 'muted' }, 'Nada lido ainda: clique em "Atualizar todas".')); return kids; }
+      kids.push(h('div', { class: 'box' }, h('table', {},
+        h('tr', {}, h('th', {}, 'Canal'), ...eligible().map((a) => h('th', {}, a.name)), h('th', {}, 'Total')),
+        rows.map((r) => h('tr', {},
+          h('td', {}, h('span', { class: 'muted' }, `${NAME[r.site]} `), r.live ? h('span', { class: 'pill live' }, '●') : null, ' ', r.name),
+          ...eligible().map((a) => { const c = r.cells[a.id]; return h('td', { class: `num ${c && c.login ? '' : 'muted'}` }, c && c.login ? fmt(c.points) : '—'); }),
+          h('td', { class: 'num' }, h('b', {}, fmt(eligible().reduce((s, a) => s + val(r.cells[a.id]), 0)))))),
+        h('tr', {}, h('td', {}, h('b', {}, 'Total da conta')), ...eligible().map((a) => h('td', { class: 'num' }, h('b', {}, fmt(colTotal(a.id))))), h('td', {})))));
+      return kids;
+    }
+
+    function draw() {
+      const kids = [h('div', { class: 'tabs' }, [['conta', 'Por conta'], ['todas', 'Todas as contas']].map(([k, t]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; armed = null; if (k === 'todas') load(false, eligible().map((a) => a.id)); else draw(); } }, t))),
+        ...[tab === 'conta' ? contaTab() : todasTab()].flat().filter(Boolean)];
+      redrawPanel(body, ...kids);
+    }
+    load(false, tab === 'todas' ? eligible().map((a) => a.id) : [cur]);
+    let lastReal = Date.now();
+    panel.timer = setInterval(async () => {
+      if (busy || multi.running || armed || multi.armed) return;
+      const ids = tab === 'todas' ? eligible().map((a) => a.id) : [cur];
+      if (Date.now() - lastReal >= 10 * 60 * 1000) { lastReal = Date.now(); await load(true, ids); return; }
+      if (document.activeElement && document.activeElement.closest('#panelBody') && document.activeElement.tagName === 'SELECT') return;
+      await load(false, ids);
+    }, 15000);
   });
 }
 
@@ -580,12 +920,12 @@ function openLivesImport(acc, site) {
         h('div', { class: 'muted' }, `São os cookies de login da ${nome}: não mande esse texto para ninguém. Sair da ${nome} no navegador derruba a sessão importada.`)),
       area,
       h('div', { class: 'row' },
-        h('button', { onclick: () => openLives() }, '← Voltar'),
+        h('button', { onclick: () => openLives({ tab: 'contas', acc: acc.id }) }, '← Voltar'),
         h('button', { class: 'primary', onclick: async () => {
           msg.textContent = 'Importando…';
           const r = await act('lives', 'importSession', acc.id, site, area.value);
           area.value = '';
-          if (r && r.ok) { msg.textContent = r.login ? `Pronto: logado na ${nome} (${r.cookies} cookies).` : `Gravei ${r.cookies} cookies, mas o login não apareceu; confira se a aba estava logada.`; if (r.login) setTimeout(openLives, 1200); }
+          if (r && r.ok) { msg.textContent = r.login ? `Pronto: logado na ${nome} (${r.cookies} cookies).` : `Gravei ${r.cookies} cookies, mas o login não apareceu; confira se a aba estava logada.`; if (r.login) setTimeout(() => openLives({ tab: 'contas', acc: acc.id }), 1200); }
           else msg.textContent = `Não deu: ${(r && r.error) || 'erro'}`;
         } }, 'Importar')),
       msg);
@@ -744,6 +1084,254 @@ function backupBox(redraw) {
         done(!r ? '' : r.error || `Restauradas: ${r.accounts}.` + list(r.skipped, 'Sem vaga') + list(r.missing, 'Entre de novo no jogo') + list(r.kept, 'Mantive o login atual (no que já estava conectado)'));
       } }, 'Restaurar…')),
     f.msg ? h('div', { class: 'muted' }, f.msg) : null);
+}
+// ───────── Hunts: lista de áreas e ficha, no jeito do mapa do jogo (lista + ficha), com o medido ao lado ─────────
+const TYPE_PT = { NORMAL: 'Normal', FIRE: 'Fogo', WATER: 'Água', ELECTRIC: 'Elétrico', GRASS: 'Planta', ICE: 'Gelo', FIGHTING: 'Lutador', POISON: 'Veneno', GROUND: 'Terra', FLYING: 'Voador', PSYCHIC: 'Psíquico', BUG: 'Inseto', ROCK: 'Pedra', GHOST: 'Fantasma', DRAGON: 'Dragão', DARK: 'Sombrio', STEEL: 'Aço', FAIRY: 'Fada' };
+const TYPE_COLOR = { NORMAL: '#9a9a8a', FIRE: '#e8602c', WATER: '#4a8ee8', ELECTRIC: '#d8b21a', GRASS: '#5aa83c', ICE: '#6ac8c8', FIGHTING: '#b8382c', POISON: '#9a4aa8', GROUND: '#c8a850', FLYING: '#8a9ae8', PSYCHIC: '#e84a88', BUG: '#9aa81c', ROCK: '#a89838', GHOST: '#6a4a88', DRAGON: '#5a38e8', DARK: '#6a5040', STEEL: '#9a9ab8', FAIRY: '#e89ac8' };
+const typeChip = (t, mult) => h('span', { class: 'tp', style: `background:${TYPE_COLOR[t] || '#666'}` }, TYPE_PT[t] || t, mult != null ? ` ${multLabel(mult)}` : null);
+const multLabel = (m) => (m === 0 ? '×0' : m <= 0.25 ? '×¼' : m <= 0.5 ? '×½' : m >= 4 ? '×4' : '×2');
+
+const huntPrefs = { raw: false, aoe: false, day: '', metric: 'xp' }; // valem enquanto o deck está aberto
+function openHunts() {
+  openPanel('Hunts: onde caçar', (body) => {
+    const view = { id: null, q: '', onlyOpen: true, min: '', max: '', type: '', mode: 'do', col: 'xp', desc: true, sel: null, advice: null, adviceRaw: null, icons: {}, region: '', msg: '', ...huntPrefs };
+    // Estimativa do deck: com os boosts da conta (VIP, guilda, evento) ou crua, sem nenhum bônus. O medido sempre é com boosts.
+    const estXp = (i) => (view.metric === 'gold' ? estGold(i) : view.raw && i.estXpRaw != null ? i.estXpRaw : i.estXp);
+    const estXpTr = (i) => (view.raw && i.estXpTrRaw != null ? i.estXpTrRaw : i.estXpTr);
+    const estGold = (i) => (view.raw && i.estGoldRaw != null ? i.estGoldRaw : i.estGold);
+    const shownXp = (i) => (view.raw || view.metric === 'gold' ? estXp(i) : i.xpH ?? i.guess ?? estXp(i));
+    const unit = () => (view.metric === 'gold' ? 'ouro/h' : 'XP/h');
+    // AoE e tipo do dia mudam o tempo por abate; refazemos XP/h e ouro/h a partir do que o motor mandou por abate.
+    const calc = (i, model) => {
+      if (!i.sim || !model || !i.perKill || i.ttk == null) return i;
+      let ttk = i.ttk;
+      let risk = i.risk;
+      if (view.day && i.types.includes(view.day)) { ttk *= model.dayHp; risk = risk == null ? null : risk * model.dayRisk; }
+      const kph = 3600 / ((view.aoe ? model.aoeBase : model.segBase) + (view.aoe ? model.aoePorTtk : model.segPorTtk) * ttk);
+      const pk = i.perKill;
+      const by = (v) => (v == null ? null : Math.round(v * kph));
+      return { ...i, ttk: Math.round(ttk * 10) / 10, risk, estKills: Math.round(kph), estXp: by(pk.xp) ?? i.estXp, estXpTr: by(pk.xpTr) ?? i.estXpTr, estGold: by(pk.gold) ?? i.estGold,
+        estXpRaw: by(pk.xpRaw), estXpTrRaw: by(pk.xpTrRaw), estGoldRaw: by(pk.goldRaw) };
+    };
+    const derive = (adv) => {
+      if (!adv) return adv;
+      const items = adv.items.map((i) => calc(i, adv.model));
+      const simOpen = items.filter((i) => i.open && i.sim && i.estXp > 0);
+      const safe = simOpen.filter((i) => i.risk == null || i.risk < 10);
+      const topSim = (safe.length ? safe : simOpen).slice().sort((a, b) => estXp(b) - estXp(a))[0] || null;
+      return { ...adv, items, topSim };
+    };
+    const regionName = (r) => (r ? r.charAt(0).toUpperCase() + r.slice(1).toLowerCase() : '');
+    const rate = (v) => (v == null ? '—' : short(v));
+    const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
+    const STATS = [['hp', 'HP'], ['atk', 'Ataque'], ['def', 'Defesa'], ['spAtk', 'Atq. esp.'], ['spDef', 'Def. esp.'], ['speed', 'Veloc.']];
+    const accountsBar = h('div', { class: 'hl-accs' });
+    const me = h('div', { class: 'hl-me' });
+    const sugg = h('div', { class: 'hl-sugg' });
+    const list = h('div', { class: 'hl-list' });
+    const ficha = h('div', { class: 'hl-ficha' });
+    // Ícone da espécie: vem da página do jogo; enquanto não chega, um quadradinho.
+    const icon = (lt, px = 32) => (lt && view.icons[lt]
+      ? h('img', { class: 'pk-ico', src: view.icons[lt], width: px, height: px, alt: '' })
+      : h('span', { class: 'pk-ico empty', style: `width:${px}px;height:${px}px` }));
+    const needIcons = async () => {
+      const a = cur();
+      const want = new Set();
+      if (a && a.current && a.current.pk && a.current.pk.lt) want.add(a.current.pk.lt);
+      for (const i of (view.advice && view.advice.items) || []) if (i.lt) want.add(i.lt);
+      const miss = [...want].filter((k) => !view.icons[k]);
+      if (!miss.length) return;
+      const got = await act('icons', miss);
+      if (got && Object.keys(got).length) { Object.assign(view.icons, got); drawMe(); drawSugg(); drawList(); drawFicha(); }
+    };
+    const refresh = async () => {
+      const all = await act('hunts', view.id);
+      if (!view.id) view.id = (all.find((a) => a.current) || all[0] || {}).id || null;
+      const a = all.find((x) => x.id === view.id);
+      if (a && a.advice) { view.adviceRaw = a.advice; view.advice = derive(a.advice); }
+      view.all = all;
+      drawAccounts();
+      drawMe();
+      drawRegions();
+      drawSugg();
+      drawList();
+      drawFicha();
+      needIcons();
+    };
+    const drawAccounts = () => accountsBar.replaceChildren(...view.all.map((a) => h('button', { class: `toggle${a.id === view.id ? ' on' : ''}`, onclick: () => { view.id = a.id; view.advice = null; view.adviceRaw = null; view.sel = null; view.msg = ''; refresh(); } }, a.name)));
+    const cur = () => (view.all || []).find((x) => x.id === view.id) || null;
+
+    // ───── seu pokémon agora ─────
+    const drawMe = () => {
+      const a = cur();
+      const c = a && a.current;
+      if (!a) return me.replaceChildren();
+      if (!c) return me.replaceChildren(h('div', { class: 'muted' }, 'Esta conta está fora de hunt ou desconectada.'));
+      const pk = c.pk || {};
+      const trainer = c.trainer || (view.advice && view.advice.level) || null;
+      const st = pk.stats;
+      const max = st ? Math.max(...STATS.map(([k]) => st[k] || 0), 1) : 1;
+      me.replaceChildren(...[
+        h('div', { class: 'me-head' }, icon(pk.lt, 56),
+          h('div', {}, h('div', { class: 'hl-nome' }, pk.name || pk.species || 'Pokémon ativo', pk.shiny ? ' ✨' : ''),
+            h('div', { class: 'muted' }, pk.species && pk.species !== pk.name ? `${pk.species} · ` : '', `nível ${pk.level ?? '—'}`),
+            h('div', { class: 'hl-chips' }, ...(pk.types || []).map((t) => typeChip(t)))),
+          h('div', { class: 'me-lv' }, h('div', {}, h('b', {}, trainer ?? '—'), h('span', { class: 'muted' }, ' nível do personagem')),
+            h('div', {}, h('b', {}, pk.level ?? '—'), h('span', { class: 'muted' }, ' nível do pokémon')),
+            h('div', { class: 'muted' }, `Caçando: ${c.name || c.slug}${c.level ? ` (nv ${c.level})` : ''}`))),
+        st ? h('div', { class: 'me-stats' }, STATS.map(([k, label]) => h('div', { class: 'me-stat', title: `${label}: ${fmt(st[k])}` },
+          h('span', {}, label), h('b', {}, fmt(st[k])), h('i', { style: `--w:${Math.round(((st[k] || 0) / max) * 100)}%` }))))
+          : h('div', { class: 'muted' }, 'Os stats aparecem quando o jogo informar os dados do pokémon.'),
+        a.iconDbg && ((pk.lt && !view.icons[pk.lt]) || ((view.advice && view.advice.items) || []).some((i) => i.lt && !view.icons[i.lt])) ? h('div', { class: 'muted' }, `Ícones: módulos ${a.iconDbg.mods}, ${a.iconDbg.ok} prontos, ${a.iconDbg.vazios} sem desenho, ${a.iconDbg.cache} no deck${a.iconDbg.erro ? `, erro: ${a.iconDbg.erro}` : ''}`) : null].filter(Boolean));
+    };
+
+    // ───── onde farmar ─────
+    // Aviso fixo no topo do painel (cor e ícone por estado), que some sozinho; o botão mostra o andamento.
+    const msgBox = h('div', { class: 'hl-toast hide', role: 'status' });
+    let msgTimer = null;
+    const showMsg = (text, kind = 'info', ms = 0) => {
+      clearTimeout(msgTimer);
+      msgBox.className = `hl-toast ${kind}`;
+      msgBox.replaceChildren(h('span', { class: 'ico' }, kind === 'ok' ? '✓' : kind === 'bad' ? '✕' : kind === 'wait' ? '…' : 'i'), h('span', {}, text));
+      if (ms) msgTimer = setTimeout(() => msgBox.classList.add('hide'), ms);
+    };
+    const hereSlug = () => { const a = cur(); return a && a.current ? a.current.slug : null; };
+    const goHunt = async (i, ev) => {
+      if (ev) ev.stopPropagation();
+      if (!view.id || view.going) return;
+      view.going = i.slug;
+      drawList(); drawFicha();
+      showMsg(`Pedindo ao jogo para ir caçar em ${i.name}…`, 'wait');
+      const r = await act('huntGo', view.id, i.slug);
+      let ok = false;
+      if (!r) showMsg('Sem resposta do deck.', 'bad', 12000);
+      else if (!r.ok) showMsg(`Não deu para ir a ${i.name}: ${r.why || 'o jogo não deixou'}.`, 'bad', 12000);
+      else if (r.already) { ok = true; showMsg(`Esta conta já está caçando em ${i.name}.`, 'info', 6000); }
+      else if (r.done) { ok = true; showMsg(`Pronto: agora caçando em ${i.name}.`, 'ok', 8000); }
+      else {
+        // O jogo ainda não confirmou: confere por alguns segundos antes de desistir.
+        showMsg(`Pedido enviado para ${i.name}; esperando o jogo confirmar (a troca de hunt tem espera)…`, 'wait');
+        for (let n = 0; n < 8 && !ok; n++) { await new Promise((res) => setTimeout(res, 1000)); await refresh(); ok = hereSlug() === i.slug; }
+        if (ok) showMsg(`Pronto: agora caçando em ${i.name}.`, 'ok', 8000);
+        else showMsg(`O jogo não confirmou a troca para ${i.name}. Pode estar em espera; tente de novo em alguns segundos.`, 'bad', 12000);
+      }
+      view.going = null;
+      if (ok) { view.sel = i.slug; view.flash = i.slug; setTimeout(() => { view.flash = null; drawList(); }, 2500); }
+      await refresh();
+    };
+    const goBtn = (i, cls) => {
+      if (hereSlug() === i.slug) return h('span', { class: 'go-here', title: 'Esta conta está caçando aqui' }, '✓ aqui');
+      const busy = view.going === i.slug;
+      return h('button', { class: cls + (busy ? ' busy' : ''), disabled: !!view.going, title: 'Leva esta conta para esta hunt, como no mapa do jogo', onclick: (ev) => goHunt(i, ev) }, busy ? 'Indo…' : cls === 'primary' ? 'Ir caçar aqui' : 'Ir caçar');
+    };
+    const ttkTxt = (v) => (v == null ? '—' : v < 0.1 ? '<0,1 s' : `${String(v).replace('.', ',')} s`);
+    const riskTxt = (v) => (v == null ? '—' : v < 3 ? 'baixo' : v < 10 ? 'médio' : 'alto');
+    const drawSugg = () => {
+      const a = cur();
+      const d = view.advice;
+      if (!a) return sugg.replaceChildren();
+      if (!a.current) return sugg.replaceChildren();
+      if (!d) return sugg.replaceChildren(h('div', { class: 'muted' }, 'Calculando a estimativa do jogo (leva até 1 min)…'));
+      const value = (i) => shownXp(i) ?? 0;
+      const open = d.items.filter((i) => i.open);
+      const top = open.slice().sort((x, y) => value(y) - value(x))[0] || null;
+      const card = (title, i, note) => (i ? h('button', { class: 'hl-pick', onclick: () => { view.sel = i.slug; view.q = ''; drawList(); drawFicha(); } },
+        h('span', { class: 'muted' }, title), h('span', { class: 'pick-row' }, icon(i.lt, 28), h('b', {}, i.name)),
+        h('span', { class: 'muted' }, `nv ${i.level} · ${view.raw || view.metric === 'gold' ? rate(estXp(i)) : i.xpH != null ? rate(i.xpH) : i.guess != null ? `~${rate(i.guess)}` : rate(estXp(i))} ${unit()}${view.raw && view.metric === 'xp' ? ' (cru)' : ''}`), note ? h('span', { class: 'muted' }, note) : null) : null);
+      const picks = [
+        card('Melhor medida com este pokémon', d.best, d.best ? `aproveitamento ${pct(d.best.eff)}` : null),
+        card('Para testar', d.next, 'estimativa do jogo; se o aproveitamento cair, volte'),
+        d.topSim ? card('Melhor para o seu pokémon (simulado)', d.topSim, `mata em ${ttkTxt(d.topSim.ttk)} · risco ${riskTxt(d.topSim.risk)} · estimado, confirme medindo`)
+          : card('Maior estimativa do jogo', top && (!d.best || top.slug !== d.best.slug) ? top : null, top && top.xpH == null ? 'só nível e nº de monstros: não vê se o seu pokémon derrota ou aguenta; teste antes de confiar' : null),
+      ].filter(Boolean);
+      const line = !d.best ? 'Ainda sem hunt medida com este pokémon (precisa de 10 min em uma hunt).'
+        : d.topLevel != null && d.best.level >= d.topLevel ? 'Você já está na hunt mais alta liberada.' : '';
+      sugg.replaceChildren(...[h('div', { class: 'hl-sec' }, 'Onde farmar'), picks.length ? h('div', { class: 'hl-picks' }, ...picks) : null, line ? h('div', { class: 'muted' }, line) : null].filter(Boolean));
+    };
+
+    const visible = () => {
+      const d = view.advice;
+      if (!d) return [];
+      const q = view.q.trim().toLowerCase();
+      const min = Number(view.min) || 0;
+      const max = Number(view.max) || Infinity;
+      const rows = d.items.filter((i) => (!view.onlyOpen || i.open) && (!view.region || i.region === view.region) && i.level >= min && i.level <= max
+        && (!q || i.name.toLowerCase().includes(q) || i.species.some((s) => s.toLowerCase().includes(q)))
+        && (!view.type || (view.mode === 'do' ? i.types.includes(view.type) : view.mode === 'fraca' ? i.weak.some((w) => w.tipo === view.type) : i.resist.some((w) => w.tipo === view.type))));
+      const key = { name: (i) => i.name.toLowerCase(), level: (i) => i.level, type: (i) => i.types[0] || '', xp: (i) => (!i.sim && view.advice && view.advice.simPk ? -1 : shownXp(i)), eff: (i) => (i.eff == null ? -1 : i.eff), ttk: (i) => (i.ttk == null ? Infinity : i.ttk), risk: (i) => (i.risk == null ? Infinity : i.risk) }[view.col];
+      const s = view.desc ? -1 : 1;
+      return rows.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * s || b.level - a.level; });
+    };
+    const drawList = () => {
+      const d = view.advice;
+      if (!d) return list.replaceChildren(h('div', { class: 'muted pad' }, 'A lista aparece quando a estimativa estiver pronta.'));
+      const rows = visible();
+      const a = cur();
+      const head = (col, label) => h('th', { class: `hl-th${view.col === col ? ' on' : ''}`, title: 'Ordenar; clique de novo para inverter', onclick: () => { if (view.col === col) view.desc = !view.desc; else { view.col = col; view.desc = col !== 'name' && col !== 'type'; } drawList(); } }, label, view.col === col ? (view.desc ? ' ▼' : ' ▲') : '');
+      list.replaceChildren(h('table', { class: 'gains hl-table' },
+        h('thead', {}, h('tr', {}, head('name', 'Área'), head('level', 'Nv'), head('type', 'Tipo'), head('xp', view.metric === 'gold' ? 'Ouro/h' : 'XP/h'), head('ttk', 'Mata em'), head('risk', 'Risco'), head('eff', 'Aprov.'), h('th', {}, ''))),
+        h('tbody', {}, rows.length ? rows.map((i) => h('tr', { class: `${view.flash === i.slug ? 'flash ' : ''}${i.slug === view.sel ? 'sel' : ''}${a && a.current && a.current.slug === i.slug ? ' here' : ''}${i.open ? '' : ' locked'}`, onclick: () => { view.sel = i.slug; drawList(); drawFicha(); } },
+          h('td', { class: 'hl-area' }, icon(i.lt, 28), h('span', {}, i.name, a && a.current && a.current.slug === i.slug ? h('span', { class: 'hl-tag', title: 'Onde esta conta está caçando' }, 'aqui') : null,
+            d.best && d.best.slug === i.slug ? h('span', { class: 'hl-tag ok', title: 'Melhor hunt medida com este pokémon' }, 'melhor') : null, d.next && d.next.slug === i.slug ? h('span', { class: 'hl-tag', title: 'Próxima para testar' }, 'testar') : null)),
+          h('td', {}, i.level), h('td', {}, ...i.types.map((t) => typeChip(t))),
+          h('td', { class: !i.sim && i.xpH == null && i.guess == null && d.simPk ? 'muted' : '', title: i.xpH != null ? 'medido pelo deck' : i.guess != null ? 'palpite: estimativa × razão real/estimado' : i.sim ? 'simulado pelo deck com o seu pokémon' : d.simPk ? 'sem dados do monstro para simular: é a estimativa do jogo, que ignora se o seu pokémon derrota' : 'estimativa do jogo' }, view.raw || view.metric === 'gold' ? (!i.sim && d.simPk ? `(${rate(estXp(i))})` : rate(estXp(i))) : i.xpH != null ? rate(i.xpH) : i.guess != null ? `~${rate(i.guess)}` : !i.sim && d.simPk ? `(${rate(estXp(i))})` : rate(estXp(i))),
+          h('td', { title: i.sim ? 'tempo estimado do seu pokémon para derrotar um monstro' : '' }, i.sim ? ttkTxt(i.ttk) : '—'),
+          h('td', { class: i.sim && i.risk >= 10 ? 'risk-hi' : '', title: i.sim ? 'chance aproximada de cair; só uma ordem de grandeza' : '' }, i.sim ? riskTxt(i.risk) : '—'),
+          h('td', {}, pct(i.eff)),
+          h('td', {}, i.open && a ? goBtn(i, 'go-btn') : null))) : [h('tr', {}, h('td', { colspan: 8, class: 'muted' }, 'Nenhuma área passa nesses filtros.'))])));
+    };
+    const drawFicha = () => {
+      const d = view.advice;
+      const i = d && d.items.find((x) => x.slug === view.sel);
+      if (!i) return ficha.replaceChildren(h('div', { class: 'muted' }, 'Clique numa área da lista para ver a ficha: quanto rende por hora, fraquezas e o que o deck mediu.'));
+      const line = (label, v) => h('div', { class: 'ha-linha' }, h('span', {}, label), h('b', {}, v));
+      const chips = (arr, mult) => (arr.length ? h('div', { class: 'hl-chips' }, ...arr.map((w) => typeChip(w.tipo, mult ? w.mult : null))) : h('div', { class: 'muted' }, 'Nenhum'));
+      ficha.replaceChildren(
+        h('div', { class: 'me-head' }, icon(i.lt, 48), h('div', {}, h('div', { class: 'hl-nome' }, i.name), h('div', { class: 'muted' }, `Nv ${i.level}${i.region ? ` · ${i.region}` : ''}${i.open ? '' : ' · ainda travada'}`))),
+        i.types.length ? h('div', { class: 'hl-chips' }, ...i.types.map((t) => typeChip(t))) : null,
+        i.species.length ? h('div', { class: 'muted' }, i.species.join(', ')) : null,
+        i.open && cur() ? goBtn(i, 'primary') : null,
+        i.sim ? line('Mata em (estimado)', ttkTxt(i.ttk)) : null, i.sim ? line('Risco (aproximado)', riskTxt(i.risk)) : null,
+        line(`XP treinador / hora (${view.raw ? 'cru' : 'com boosts'})`, estXpTr(i) != null ? short(estXpTr(i)) : '—'), line(`XP pokémon / hora (${view.raw ? 'cru' : 'com boosts'})`, short(estXp(i))), line(`Ouro / hora (${view.raw ? 'cru' : 'com boosts'})`, short(estGold(i))),
+        i.estXpRaw != null && i.estXp > 0 ? line('Seus boosts de XP', `×${(i.estXp / Math.max(1, i.estXpRaw)).toFixed(2).replace('.', ',')}`) : null,
+        h('div', { class: 'ha-sec' }, 'Fraco a (×2 / ×4)'), chips(i.weak, true),
+        h('div', { class: 'ha-sec' }, 'Resiste a (×½ / ×¼ / ×0)'), chips(i.resist, true),
+        h('div', { class: 'ha-sec' }, 'Medido pelo deck, com este pokémon'),
+        i.xpH != null ? h('div', {}, line('XP / hora', short(i.xpH)), line('Líquido com loot / hora', short(i.netH)), line('Abates / hora', short(i.killsH)),
+          line('Aproveitamento', pct(i.eff)), line('Amostra', dur(i.ms)))
+          : h('div', { class: 'muted' }, i.ms > 0 ? `Só ${dur(i.ms)} medidos; precisa de 10 min.` : 'Ainda não caçou aqui com este pokémon.', i.guess != null ? ` Palpite: ~${short(i.guess)} de XP/h.` : ''),
+        h('div', { class: 'ha-nota' }, i.sim ? 'Simulação do deck: o seu pokémon ativo contra os monstros da hunt, com os seus boosts. É estimativa; a medida real (10 min) manda.' : 'Estimativa do jogo com os seus boosts ativos. Ela só usa o nível da hunt e a quantidade de monstros, não sabe se o seu pokémon aguenta.'));
+    };
+    const typeSel = h('select', { onchange: (e) => { view.type = e.target.value; drawList(); } }, h('option', { value: '' }, 'Todos os tipos'), ...Object.keys(TYPE_PT).map((t) => h('option', { value: t }, TYPE_PT[t])));
+    const modeSel = h('select', { onchange: (e) => { view.mode = e.target.value; drawList(); } }, h('option', { value: 'do' }, 'Do tipo'), h('option', { value: 'fraca' }, 'Fraca a'), h('option', { value: 'forte' }, 'Forte contra'));
+    const keep = () => Object.assign(huntPrefs, { raw: view.raw, aoe: view.aoe, day: view.day, metric: view.metric });
+    const redo = () => { view.advice = derive(view.adviceRaw); drawRegions(); drawSugg(); drawList(); drawFicha(); keep(); };
+    const metricBtns = h('span', { class: 'hl-grp seg' }, [['xp', 'XP/h'], ['gold', 'Ouro/h']].map(([k, label]) => h('button', { class: `toggle${view.metric === k ? ' on' : ''}`, onclick: (e) => { view.metric = k; view.col = 'xp'; [...e.target.parentNode.children].forEach((b) => b.classList.toggle('on', b === e.target)); redo(); } }, label)));
+    const daySel = h('select', { title: 'Tipo do dia: os monstros desse tipo ficam bem mais fortes (como no /hunt de referência)', onchange: (e) => { view.day = e.target.value; redo(); } }, h('option', { value: '' }, 'nenhum'), ...Object.keys(TYPE_PT).map((t) => h('option', { value: t, selected: view.day === t ? 'selected' : null }, TYPE_PT[t])));
+    const regionBar = h('div', { class: 'hl-regions' });
+    const drawRegions = () => {
+      const d = view.advice;
+      if (!d) return regionBar.replaceChildren();
+      const pool = d.items.filter((i) => !view.onlyOpen || i.open);
+      const best = (arr) => arr.reduce((m, i) => Math.max(m, shownXp(i) || 0), 0);
+      const regs = [...new Set(pool.map((i) => i.region).filter(Boolean))];
+      const chip = (key, label, arr) => h('button', { class: `toggle${view.region === key ? ' on' : ''}`, onclick: () => { view.region = key; drawRegions(); drawList(); } }, label, ' ', h('span', { class: 'muted' }, short(best(arr))));
+      regionBar.replaceChildren(h('span', { class: 'muted' }, 'Região'), chip('', 'Todas', pool), ...regs.map((r) => chip(r, regionName(r), pool.filter((i) => i.region === r))));
+    };
+    const filters = h('div', { class: 'hl-filters' },
+      metricBtns,
+      h('input', { type: 'search', placeholder: 'Buscar área ou pokémon…', oninput: (e) => { view.q = e.target.value; drawList(); } }),
+      h('span', { class: 'hl-grp' }, 'Nível', h('input', { type: 'number', min: 1, placeholder: 'de', style: 'width:64px', oninput: (e) => { view.min = e.target.value; drawList(); } }), '–',
+        h('input', { type: 'number', min: 1, placeholder: 'até', style: 'width:64px', oninput: (e) => { view.max = e.target.value; drawList(); } })),
+      h('span', { class: 'hl-grp' }, modeSel, typeSel),
+      h('label', { class: 'hl-chk' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { view.onlyOpen = e.target.checked; drawRegions(); drawList(); } }), ' só as liberadas'),
+      h('label', { class: 'hl-chk', title: 'Cru = sem VIP, guilda, evento nem loot: o número para comparar com outras fontes. O medido pelo deck é sempre com boosts.' }, h('input', { type: 'checkbox', checked: view.raw, onchange: (e) => { view.raw = e.target.checked; redo(); } }), ' XP cru (sem boosts)'),
+      h('label', { class: 'hl-chk', title: 'Marque se o seu pokémon tem o disco de AoE (mais monstros por golpe, mais abates por hora)' }, h('input', { type: 'checkbox', checked: view.aoe, onchange: (e) => { view.aoe = e.target.checked; redo(); } }), ' AoE'),
+      h('span', { class: 'hl-grp' }, 'Tipo do dia', daySel));
+    body.replaceChildren(accountsBar, msgBox, me, sugg, h('div', { class: 'hl-sec' }, 'Todas as áreas'), filters, regionBar, h('div', { class: 'hl-grid' }, list, ficha));
+    refresh();
+    panel.timer = setInterval(refresh, 5000);
+  });
 }
 function openAlerts() {
   openPanel('Avisos, reconexão e bandeja', (body) => {

@@ -102,10 +102,17 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
     return !lock || now - lock.at >= BONUS_LOCK || until > lock.until;
   }
 
+  // Resgate que vale para este canal: o da conta, mudado pela exceção da plataforma e depois pela do canal.
+  function redeemOf(id, site, channel) {
+    const { redeem } = config.livesFor(id);
+    const over = redeem.over || {};
+    return { ...redeem, ...(over[site] || {}), ...(channel ? over[`${site}:${channel}`] || {} : {}) };
+  }
+
   // Por que o resgate automático desta conta não está saindo (ou null).
   function stoppedReason(id, site) {
     const key = `${id}:${site}`;
-    const { redeem } = config.livesFor(id);
+    const redeem = redeemOf(id, site, null);
     if (!redeem.on) return null;
     if (linked.get(key) === false) return `a ${site === 'twitch' ? 'Twitch' : 'Kick'} não está vinculada no jogo; vincule lá e o deck volta a resgatar sozinho`;
     const now = Date.now();
@@ -368,18 +375,19 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
           pstate.set(key, ps);
           const now = Date.now();
           const unlinked = linked.get(`${id}:${site}`) === false;
+          const rd = redeemOf(id, site, slot.channel);
           if (!unlinked) warned.delete(`${id}:${site}`);
-          else if (opts.redeem.on && !warned.has(`${id}:${site}`)) {
+          else if (rd.on && !warned.has(`${id}:${site}`)) {
             warned.add(`${id}:${site}`);
             note(`${acc.name}: a ${site} não está vinculada no jogo; não resgato`);
             alert('livesStopped', id, `${acc.name}: resgate da ${site === 'twitch' ? 'Twitch' : 'Kick'} parado`, 'Vincule a conta do site dentro do jogo. O deck volta a resgatar sozinho.');
           }
-          const auto = opts.redeem.on && !unlinked && !(ps.pausedUntil > now) && !(ps.retryAt > now) && bonusAllows(id, site, opts.redeem, now) ? REWARDS.findIndex((r) => r.key === opts.redeem.reward) : -1;
+          const auto = rd.on && !unlinked && !(ps.pausedUntil > now) && !(ps.retryAt > now) && bonusAllows(id, site, rd, now) ? REWARDS.findIndex((r) => r.key === rd.reward) : -1;
           const claim = site === 'twitch' && !!L().autoClaim && !(ps.claimRetryAt > now);
           // Depois de um resgate, lê o saldo em todo ciclo por um tempo, para perceber se os pontos voltaram.
           const watching = now - ps.redeemedAt < 10 * 60 * 1000;
           if (auto < 0 && !claim && !watching && points.has(key) && now - points.get(key).at < 10 * 60 * 1000) continue;
-          const r = await runScript(id, site, slot.channel, { op: 'tick', claim, spendKind: auto >= 0 ? auto : null, pack: opts.redeem.pack, refund: ps.refunds ? refund.limit(ps, now) : null });
+          const r = await runScript(id, site, slot.channel, { op: 'tick', claim, spendKind: auto >= 0 ? auto : null, pack: rd.pack, refund: ps.refunds ? refund.limit(ps, now) : null });
           points.set(key, { ...r, at: now });
           if (r.claimed) note(`${acc.name}: baú pego em ${slot.channel}`);
           if (r.claimError) { ps.claimRetryAt = now + RETRY_WAIT; note(`${acc.name}: o baú em ${slot.channel} não passou (${r.claimError}); tento em 30 min`); }
@@ -389,8 +397,8 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
             note(`${acc.name}: os pontos voltaram duas vezes em ${slot.channel}; pauso o resgate neste canal por 30 min`);
             alert('livesStopped', id, `${acc.name}: resgate pausado em ${slot.channel}`, 'Os pontos voltaram duas vezes. Confira o vínculo da conta no jogo; o deck tenta de novo em 30 min.');
           }
-          if (r.redeemed && opts.redeem.when === 'ending') {
-            locks.set(`${id}:${site}:${opts.redeem.reward}`, { at: now, until: Number(bonusOf(id)?.[site]?.[boost.REWARD_TYPE[opts.redeem.reward]]) || 0 });
+          if (r.redeemed && rd.when === 'ending') {
+            locks.set(`${id}:${site}:${rd.reward}`, { at: now, until: Number(bonusOf(id)?.[site]?.[boost.REWARD_TYPE[rd.reward]]) || 0 });
           }
           if (r.redeemed) { note(`${acc.name}: resgatou "${r.redeemed}" em ${slot.channel} (−${r.spent})`); }
           if (r.redeemError) { ps.retryAt = now + RETRY_WAIT; note(`${acc.name}: resgate recusado em ${slot.channel}: ${r.redeemError}; tento em 30 min`); }
@@ -427,10 +435,18 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
   }
 
   // ───────── para a interface ─────────
+  // As vagas desta conta neste site: o que cada player escondido está tocando agora.
+  function slotView(id, site) {
+    const mine = slots.get(id);
+    return (mine ? mine[site] : []).filter((s) => s.channel).map((s) => {
+      const p = points.get(`${id}:${site}:${s.channel}`);
+      return { channel: s.channel, why: s.why, playing: s.playing, reloads: s.reloads, points: p ? p.points : null };
+    });
+  }
+
   function summary(id) {
     if (!L().on) return null;
     if (pausedUntil > Date.now()) return { paused: pausedUntil };
-    const mine = slots.get(id);
     const out = {};
     for (const site of SITES) {
       const login = !!logins.get(`${id}:${site}`);
@@ -438,10 +454,7 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
         login,
         wanted: !!config.livesFor(id).sites[site] && L().perSite[site] > 0,
         stopped: login && config.livesFor(id).sites[site] ? stoppedReason(id, site) : null,
-        slots: (mine ? mine[site] : []).filter((s) => s.channel).map((s) => {
-          const p = points.get(`${id}:${site}:${s.channel}`);
-          return { channel: s.channel, why: s.why, playing: s.playing, reloads: s.reloads, points: p ? p.points : null };
-        }),
+        slots: slotView(id, site),
       };
     }
     return out;
@@ -489,7 +502,8 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
       on: l.on, pausedUntil: pausedUntil > Date.now() ? pausedUntil : null, perSite: l.perSite, autoClaim: l.autoClaim, extras: l.extras,
       accounts: accounts().map((a) => ({ id: a.id, name: a.name, ...config.livesFor(a.id), stopped: { twitch: stoppedReason(a.id, 'twitch'), kick: stoppedReason(a.id, 'kick') },
         login: { twitch: !!logins.get(`${a.id}:twitch`), kick: !!logins.get(`${a.id}:kick`) },
-        linked: { twitch: linked.get(`${a.id}:twitch`) ?? null, kick: linked.get(`${a.id}:kick`) ?? null } })),
+        linked: { twitch: linked.get(`${a.id}:twitch`) ?? null, kick: linked.get(`${a.id}:kick`) ?? null },
+        live: { twitch: slotView(a.id, 'twitch'), kick: slotView(a.id, 'kick') } })),
       official: { twitch: officialList('twitch'), kick: officialList('kick') },
       rewards: REWARDS,
       log: events.slice(-40),
@@ -499,6 +513,21 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
   const parseChannels = (text) => [...new Set(String(text || '').split(/[\s,;]+/)
     .map((s) => s.trim().toLowerCase().replace(/^https?:\/\/(www\.)?(twitch\.tv|kick\.com)\//, '').replace(/^@/, '').replace(/\/.*$/, ''))
     .filter((s) => /^[a-z0-9_-]{2,40}$/.test(s)))];
+
+  // Exceções do resgate: por plataforma ("twitch") ou por canal ("twitch:figg"); cada uma troca só o que trouxer.
+  function cleanOver(over) {
+    const out = {};
+    for (const [k, v] of Object.entries(over && typeof over === 'object' ? over : {})) {
+      if (!/^(twitch|kick)(:[a-z0-9_-]{2,40})?$/.test(k) || !v || typeof v !== 'object') continue;
+      const o = {};
+      if ('on' in v) o.on = !!v.on;
+      if (REWARDS.some((r) => r.key === v.reward)) o.reward = v.reward;
+      if (v.pack === 'min' || v.pack === 'max') o.pack = v.pack;
+      if (v.when === 'ending' || v.when === 'always') o.when = v.when;
+      out[k] = o;
+    }
+    return out;
+  }
 
   function setConfig(c) {
     const l = L();
@@ -520,10 +549,22 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
         o.redeem.reward = REWARDS.some((r) => r.key === a.redeem.reward) ? a.redeem.reward : 'xp';
         o.redeem.pack = a.redeem.pack === 'min' ? 'min' : 'max';
         o.redeem.when = a.redeem.when === 'ending' ? 'ending' : 'always';
+        o.redeem.over = cleanOver(a.redeem.over);
       }
     }
     config.save();
     if (l.on) checkExtras().then(sync); else sync();
+  }
+
+  // Um quadro do player escondido (o que a conta está assistindo agora), em JPEG.
+  async function snapshot(id, site, channel) {
+    const slot = ((slots.get(id) || {})[site] || []).find((s) => s.channel === channel);
+    if (!slot || !slot.win || slot.win.isDestroyed()) return null;
+    try {
+      const img = await slot.win.webContents.capturePage();
+      if (img.isEmpty()) return null;
+      return { at: Date.now(), url: 'data:image/jpeg;base64,' + img.resize({ width: 560 }).toJPEG(70).toString('base64') };
+    } catch { return null; }
   }
 
   const action = (name, ...args) => {
@@ -534,6 +575,7 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
       case 'importSession': return importSession(args[0], args[1], args[2]);
       case 'central': return central(args[0], !!args[1]);
       case 'redeem': return redeem(args[0], args[1], args[2], args[3], args[4]);
+      case 'snapshot': return snapshot(args[0], args[1], args[2]);
       case 'reload': return sync();
       case 'pause': return pause(Number(args[0]) || 0);
       default: return null;

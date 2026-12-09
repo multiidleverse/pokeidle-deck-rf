@@ -1,0 +1,1035 @@
+{
+ "especies": {
+  "Charizard": {
+   "baseHp": 78,
+   "baseAtk": 84,
+   "baseDef": 78,
+   "baseSpAtk": 109,
+   "baseSpDef": 85,
+   "baseSpeed": 100,
+   "types": [
+    "FIRE",
+    "FLYING"
+   ],
+   "attacks": [
+    {
+     "power": 56,
+     "type": "FIRE",
+     "category": "SPECIAL",
+     "cooldownMs": 19600,
+     "learnLevel": 1
+    },
+    {
+     "power": 56,
+     "type": "FIRE",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 1
+    },
+    {
+     "power": 56,
+     "type": "ROCK",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 1
+    },
+    {
+     "power": 80,
+     "type": "FIRE",
+     "category": "SPECIAL",
+     "cooldownMs": 25300,
+     "learnLevel": 6
+    },
+    {
+     "power": 80,
+     "type": "FIRE",
+     "category": "SPECIAL",
+     "cooldownMs": 25300,
+     "learnLevel": 6
+    },
+    {
+     "power": 80,
+     "type": "FIRE",
+     "category": "SPECIAL",
+     "cooldownMs": 25300,
+     "learnLevel": 6
+    },
+    {
+     "power": 96,
+     "type": "FLYING",
+     "category": "PHYSICAL",
+     "cooldownMs": 29100,
+     "learnLevel": 10
+    },
+    {
+     "power": 120,
+     "type": "FIRE",
+     "category": "SPECIAL",
+     "cooldownMs": 31200,
+     "learnLevel": 16
+    },
+    {
+     "power": 120,
+     "type": "FLYING",
+     "category": "PHYSICAL",
+     "cooldownMs": 31200,
+     "learnLevel": 16
+    },
+    {
+     "power": 160,
+     "type": "FIRE",
+     "category": "SPECIAL",
+     "cooldownMs": 33600,
+     "learnLevel": 26
+    },
+    {
+     "power": 200,
+     "type": "FIRE",
+     "category": "SPECIAL",
+     "cooldownMs": 36000,
+     "learnLevel": 36
+    },
+    {
+     "power": 600,
+     "type": "FIRE",
+     "category": "SPECIAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    },
+    {
+     "power": 600,
+     "type": "FLYING",
+     "category": "PHYSICAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    }
+   ]
+  },
+  "Exeggutor": {
+   "baseHp": 95,
+   "baseAtk": 95,
+   "baseDef": 85,
+   "baseSpAtk": 125,
+   "baseSpDef": 75,
+   "baseSpeed": 55,
+   "types": [
+    "GRASS",
+    "PSYCHIC"
+   ],
+   "attacks": [
+    {
+     "power": 56,
+     "type": "NORMAL",
+     "category": "SPECIAL",
+     "cooldownMs": 19600,
+     "learnLevel": 1
+    },
+    {
+     "power": 56,
+     "type": "PSYCHIC",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 1
+    },
+    {
+     "power": 56,
+     "type": "GRASS",
+     "category": "SPECIAL",
+     "cooldownMs": 19600,
+     "learnLevel": 1
+    },
+    {
+     "power": 56,
+     "type": "GRASS",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 1
+    },
+    {
+     "power": 80,
+     "type": "PSYCHIC",
+     "category": "SPECIAL",
+     "cooldownMs": 25300,
+     "learnLevel": 6
+    },
+    {
+     "power": 80,
+     "type": "GRASS",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 6
+    },
+    {
+     "power": 144,
+     "type": "PSYCHIC",
+     "category": "SPECIAL",
+     "cooldownMs": 32600,
+     "learnLevel": 16
+    },
+    {
+     "power": 120,
+     "type": "GRASS",
+     "category": "SPECIAL",
+     "cooldownMs": 31200,
+     "learnLevel": 16
+    },
+    {
+     "power": 160,
+     "type": "GRASS",
+     "category": "SPECIAL",
+     "cooldownMs": 33600,
+     "learnLevel": 26
+    },
+    {
+     "power": 600,
+     "type": "GRASS",
+     "category": "SPECIAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    }
+   ]
+  },
+  "Gyarados": {
+   "baseHp": 95,
+   "baseAtk": 125,
+   "baseDef": 79,
+   "baseSpAtk": 60,
+   "baseSpDef": 100,
+   "baseSpeed": 81,
+   "types": [
+    "WATER",
+    "FLYING"
+   ],
+   "attacks": [
+    {
+     "power": 56,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 1
+    },
+    {
+     "power": 64,
+     "type": "WATER",
+     "category": "PHYSICAL",
+     "cooldownMs": 21500,
+     "learnLevel": 2
+    },
+    {
+     "power": 72,
+     "type": "DARK",
+     "category": "PHYSICAL",
+     "cooldownMs": 23400,
+     "learnLevel": 4
+    },
+    {
+     "power": 80,
+     "type": "DRAGON",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 6
+    },
+    {
+     "power": 80,
+     "type": "ICE",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 6
+    },
+    {
+     "power": 120,
+     "type": "DRAGON",
+     "category": "SPECIAL",
+     "cooldownMs": 31200,
+     "learnLevel": 16
+    },
+    {
+     "power": 120,
+     "type": "WATER",
+     "category": "SPECIAL",
+     "cooldownMs": 31200,
+     "learnLevel": 16
+    },
+    {
+     "power": 136,
+     "type": "WATER",
+     "category": "SPECIAL",
+     "cooldownMs": 32200,
+     "learnLevel": 26
+    },
+    {
+     "power": 160,
+     "type": "WATER",
+     "category": "SPECIAL",
+     "cooldownMs": 33600,
+     "learnLevel": 26
+    },
+    {
+     "power": 600,
+     "type": "FLYING",
+     "category": "PHYSICAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    },
+    {
+     "power": 600,
+     "type": "WATER",
+     "category": "SPECIAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    }
+   ]
+  },
+  "Metang": {
+   "baseHp": 60,
+   "baseAtk": 75,
+   "baseDef": 100,
+   "baseSpAtk": 55,
+   "baseSpDef": 80,
+   "baseSpeed": 50,
+   "types": [
+    "STEEL",
+    "PSYCHIC"
+   ],
+   "attacks": [
+    {
+     "power": 80,
+     "type": "STEEL",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 1
+    },
+    {
+     "power": 96,
+     "type": "PSYCHIC",
+     "category": "SPECIAL",
+     "cooldownMs": 29100,
+     "learnLevel": 5
+    },
+    {
+     "power": 100,
+     "type": "STEEL",
+     "category": "SPECIAL",
+     "cooldownMs": 30000,
+     "learnLevel": 10
+    },
+    {
+     "power": 56,
+     "type": "STEEL",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 16
+    },
+    {
+     "power": 120,
+     "type": "STEEL",
+     "category": "PHYSICAL",
+     "cooldownMs": 31200,
+     "learnLevel": 22
+    },
+    {
+     "power": 200,
+     "type": "STEEL",
+     "category": "SPECIAL",
+     "cooldownMs": 36000,
+     "learnLevel": 30
+    },
+    {
+     "power": 140,
+     "type": "STEEL",
+     "category": "PHYSICAL",
+     "cooldownMs": 32400,
+     "learnLevel": 38
+    },
+    {
+     "power": 200,
+     "type": "STEEL",
+     "category": "PHYSICAL",
+     "cooldownMs": 36000,
+     "learnLevel": 46
+    }
+   ]
+  },
+  "Ninjask": {
+   "baseHp": 61,
+   "baseAtk": 90,
+   "baseDef": 45,
+   "baseSpAtk": 50,
+   "baseSpDef": 50,
+   "baseSpeed": 160,
+   "types": [
+    "BUG",
+    "FLYING"
+   ],
+   "attacks": [
+    {
+     "power": 15,
+     "type": "FLYING",
+     "category": "PHYSICAL",
+     "cooldownMs": 10000,
+     "learnLevel": 1
+    },
+    {
+     "power": 40,
+     "type": "BUG",
+     "category": "PHYSICAL",
+     "cooldownMs": 15900,
+     "learnLevel": 1
+    },
+    {
+     "power": 60,
+     "type": "BUG",
+     "category": "PHYSICAL",
+     "cooldownMs": 20600,
+     "learnLevel": 1
+    },
+    {
+     "power": 80,
+     "type": "BUG",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 1
+    },
+    {
+     "power": 90,
+     "type": "BUG",
+     "category": "SPECIAL",
+     "cooldownMs": 27600,
+     "learnLevel": 4
+    },
+    {
+     "power": 70,
+     "type": "BUG",
+     "category": "PHYSICAL",
+     "cooldownMs": 22900,
+     "learnLevel": 6
+    },
+    {
+     "power": 80,
+     "type": "GROUND",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 10
+    },
+    {
+     "power": 40,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 15900,
+     "learnLevel": 16
+    },
+    {
+     "power": 50,
+     "type": "STEEL",
+     "category": "PHYSICAL",
+     "cooldownMs": 18200,
+     "learnLevel": 16
+    },
+    {
+     "power": 600,
+     "type": "BUG",
+     "category": "PHYSICAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    },
+    {
+     "power": 600,
+     "type": "FLYING",
+     "category": "PHYSICAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    }
+   ]
+  },
+  "Breloom": {
+   "baseHp": 60,
+   "baseAtk": 130,
+   "baseDef": 80,
+   "baseSpAtk": 60,
+   "baseSpDef": 60,
+   "baseSpeed": 70,
+   "types": [
+    "GRASS",
+    "FIGHTING"
+   ],
+   "attacks": [
+    {
+     "power": 20,
+     "type": "GRASS",
+     "category": "SPECIAL",
+     "cooldownMs": 11200,
+     "learnLevel": 1
+    },
+    {
+     "power": 40,
+     "type": "GRASS",
+     "category": "SPECIAL",
+     "cooldownMs": 15900,
+     "learnLevel": 1
+    },
+    {
+     "power": 60,
+     "type": "FIGHTING",
+     "category": "PHYSICAL",
+     "cooldownMs": 20600,
+     "learnLevel": 1
+    },
+    {
+     "power": 60,
+     "type": "FIGHTING",
+     "category": "PHYSICAL",
+     "cooldownMs": 20600,
+     "learnLevel": 1
+    },
+    {
+     "power": 75,
+     "type": "FIGHTING",
+     "category": "PHYSICAL",
+     "cooldownMs": 24100,
+     "learnLevel": 4
+    },
+    {
+     "power": 80,
+     "type": "GRASS",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 6
+    },
+    {
+     "power": 100,
+     "type": "FIGHTING",
+     "category": "PHYSICAL",
+     "cooldownMs": 30000,
+     "learnLevel": 10
+    },
+    {
+     "power": 150,
+     "type": "FIGHTING",
+     "category": "PHYSICAL",
+     "cooldownMs": 33000,
+     "learnLevel": 16
+    },
+    {
+     "power": 70,
+     "type": "FIGHTING",
+     "category": "PHYSICAL",
+     "cooldownMs": 22900,
+     "learnLevel": 16
+    },
+    {
+     "power": 40,
+     "type": "GRASS",
+     "category": "SPECIAL",
+     "cooldownMs": 15900,
+     "learnLevel": 52
+    },
+    {
+     "power": 600,
+     "type": "GRASS",
+     "category": "SPECIAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    },
+    {
+     "power": 600,
+     "type": "FIGHTING",
+     "category": "PHYSICAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    }
+   ]
+  },
+  "Shedinja": {
+   "baseHp": 35,
+   "baseAtk": 90,
+   "baseDef": 45,
+   "baseSpAtk": 30,
+   "baseSpDef": 30,
+   "baseSpeed": 40,
+   "types": [
+    "BUG",
+    "GHOST"
+   ],
+   "attacks": [
+    {
+     "power": 70,
+     "type": "GHOST",
+     "category": "PHYSICAL",
+     "cooldownMs": 22900,
+     "learnLevel": 1
+    },
+    {
+     "power": 40,
+     "type": "GHOST",
+     "category": "PHYSICAL",
+     "cooldownMs": 15900,
+     "learnLevel": 1
+    },
+    {
+     "power": 80,
+     "type": "GHOST",
+     "category": "SPECIAL",
+     "cooldownMs": 25300,
+     "learnLevel": 1
+    },
+    {
+     "power": 90,
+     "type": "GHOST",
+     "category": "PHYSICAL",
+     "cooldownMs": 27600,
+     "learnLevel": 1
+    },
+    {
+     "power": 90,
+     "type": "BUG",
+     "category": "SPECIAL",
+     "cooldownMs": 27600,
+     "learnLevel": 4
+    },
+    {
+     "power": 80,
+     "type": "BUG",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 16
+    },
+    {
+     "power": 80,
+     "type": "GROUND",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 16
+    },
+    {
+     "power": 40,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 15900,
+     "learnLevel": 16
+    },
+    {
+     "power": 600,
+     "type": "BUG",
+     "category": "PHYSICAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    },
+    {
+     "power": 600,
+     "type": "GHOST",
+     "category": "SPECIAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    }
+   ]
+  },
+  "Nincada": {
+   "baseHp": 31,
+   "baseAtk": 45,
+   "baseDef": 90,
+   "baseSpAtk": 30,
+   "baseSpDef": 30,
+   "baseSpeed": 40,
+   "types": [
+    "BUG",
+    "GROUND"
+   ],
+   "attacks": [
+    {
+     "power": 20,
+     "type": "GROUND",
+     "category": "SPECIAL",
+     "cooldownMs": 11200,
+     "learnLevel": 1
+    },
+    {
+     "power": 80,
+     "type": "GROUND",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 1
+    },
+    {
+     "power": 90,
+     "type": "BUG",
+     "category": "SPECIAL",
+     "cooldownMs": 27600,
+     "learnLevel": 1
+    },
+    {
+     "power": 80,
+     "type": "BUG",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 1
+    },
+    {
+     "power": 40,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 15900,
+     "learnLevel": 4
+    },
+    {
+     "power": 40,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 15900,
+     "learnLevel": 16
+    },
+    {
+     "power": 20,
+     "type": "GRASS",
+     "category": "SPECIAL",
+     "cooldownMs": 11200,
+     "learnLevel": 16
+    },
+    {
+     "power": 50,
+     "type": "STEEL",
+     "category": "PHYSICAL",
+     "cooldownMs": 18200,
+     "learnLevel": 16
+    }
+   ]
+  },
+  "Heracross": {
+   "baseHp": 80,
+   "baseAtk": 125,
+   "baseDef": 75,
+   "baseSpAtk": 40,
+   "baseSpDef": 95,
+   "baseSpeed": 85,
+   "types": [
+    "BUG",
+    "FIGHTING"
+   ],
+   "attacks": [
+    {
+     "power": 56,
+     "type": "BUG",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 1
+    },
+    {
+     "power": 56,
+     "type": "FIGHTING",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 5
+    },
+    {
+     "power": 56,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 10
+    },
+    {
+     "power": 56,
+     "type": "BUG",
+     "category": "SPECIAL",
+     "cooldownMs": 19600,
+     "learnLevel": 16
+    },
+    {
+     "power": 56,
+     "type": "FIGHTING",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 22
+    },
+    {
+     "power": 80,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 30
+    },
+    {
+     "power": 120,
+     "type": "BUG",
+     "category": "PHYSICAL",
+     "cooldownMs": 31200,
+     "learnLevel": 38
+    },
+    {
+     "power": 120,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 31200,
+     "learnLevel": 45
+    },
+    {
+     "power": 600,
+     "type": "BUG",
+     "category": "PHYSICAL",
+     "cooldownMs": 60000,
+     "learnLevel": 1
+    }
+   ]
+  },
+  "Kangaskhan": {
+   "baseHp": 105,
+   "baseAtk": 95,
+   "baseDef": 80,
+   "baseSpAtk": 40,
+   "baseSpDef": 80,
+   "baseSpeed": 90,
+   "types": [
+    "NORMAL"
+   ],
+   "attacks": [
+    {
+     "power": 56,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 1
+    },
+    {
+     "power": 56,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 1
+    },
+    {
+     "power": 72,
+     "type": "DARK",
+     "category": "PHYSICAL",
+     "cooldownMs": 23400,
+     "learnLevel": 4
+    },
+    {
+     "power": 72,
+     "type": "DARK",
+     "category": "PHYSICAL",
+     "cooldownMs": 23400,
+     "learnLevel": 4
+    },
+    {
+     "power": 80,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 6
+    },
+    {
+     "power": 96,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 29100,
+     "learnLevel": 10
+    },
+    {
+     "power": 120,
+     "type": "DARK",
+     "category": "PHYSICAL",
+     "cooldownMs": 31200,
+     "learnLevel": 16
+    },
+    {
+     "power": 160,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 33600,
+     "learnLevel": 26
+    },
+    {
+     "power": 200,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 36000,
+     "learnLevel": 36
+    }
+   ]
+  },
+  "Zigzagoon": {
+   "baseHp": 38,
+   "baseAtk": 30,
+   "baseDef": 41,
+   "baseSpAtk": 30,
+   "baseSpDef": 41,
+   "baseSpeed": 60,
+   "types": [
+    "NORMAL"
+   ],
+   "attacks": [
+    {
+     "power": 40,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 15900,
+     "learnLevel": 1
+    },
+    {
+     "power": 60,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 20600,
+     "learnLevel": 1
+    },
+    {
+     "power": 70,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 22900,
+     "learnLevel": 1
+    },
+    {
+     "power": 90,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 27600,
+     "learnLevel": 1
+    },
+    {
+     "power": 120,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 31200,
+     "learnLevel": 4
+    },
+    {
+     "power": 120,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 31200,
+     "learnLevel": 16
+    },
+    {
+     "power": 70,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 22900,
+     "learnLevel": 16
+    }
+   ]
+  },
+  "Togepi": {
+   "baseHp": 35,
+   "baseAtk": 20,
+   "baseDef": 65,
+   "baseSpAtk": 40,
+   "baseSpDef": 65,
+   "baseSpeed": 20,
+   "types": [
+    "FAIRY"
+   ],
+   "attacks": [
+    {
+     "power": 40,
+     "type": "FAIRY",
+     "category": "SPECIAL",
+     "cooldownMs": 15900,
+     "learnLevel": 1
+    },
+    {
+     "power": 56,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 5
+    },
+    {
+     "power": 56,
+     "type": "FAIRY",
+     "category": "PHYSICAL",
+     "cooldownMs": 19600,
+     "learnLevel": 10
+    },
+    {
+     "power": 80,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 25300,
+     "learnLevel": 16
+    },
+    {
+     "power": 95,
+     "type": "FAIRY",
+     "category": "SPECIAL",
+     "cooldownMs": 28800,
+     "learnLevel": 22
+    },
+    {
+     "power": 120,
+     "type": "NORMAL",
+     "category": "PHYSICAL",
+     "cooldownMs": 31200,
+     "learnLevel": 30
+    }
+   ]
+  }
+ },
+ "gabarito": [
+  {
+   "nome": "Exeggutor",
+   "nivel": 100,
+   "kph": 1070,
+   "ttk": 0
+  },
+  {
+   "nome": "Gyarados",
+   "nivel": 100,
+   "kph": 786,
+   "ttk": 1.6
+  },
+  {
+   "nome": "Metang",
+   "nivel": 650,
+   "kph": 254,
+   "ttk": 12.1
+  },
+  {
+   "nome": "Ninjask",
+   "nivel": 700,
+   "kph": 394,
+   "ttk": 7
+  },
+  {
+   "nome": "Breloom",
+   "nivel": 700,
+   "kph": 394,
+   "ttk": 7
+  },
+  {
+   "nome": "Shedinja",
+   "nivel": 500,
+   "kph": 807,
+   "ttk": 1.7
+  },
+  {
+   "nome": "Nincada",
+   "nivel": 500,
+   "kph": 798,
+   "ttk": 1.9
+  },
+  {
+   "nome": "Heracross",
+   "nivel": 470,
+   "kph": 489,
+   "ttk": 5.2
+  },
+  {
+   "nome": "Kangaskhan",
+   "nivel": 80,
+   "kph": 1105,
+   "ttk": 0
+  },
+  {
+   "nome": "Zigzagoon",
+   "nivel": 500,
+   "kph": 445,
+   "ttk": 5.9
+  },
+  {
+   "nome": "Togepi",
+   "nivel": 200,
+   "kph": 992,
+   "ttk": 0.8
+  }
+ ]
+}

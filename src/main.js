@@ -7,12 +7,14 @@ const { Config } = require('./config');
 const bonus = require('./bonus');
 const webhook = require('./webhook');
 const backup = require('./backup');
+const huntsLib = require('./hunts');
 
 const SELFTEST = process.argv.find((a) => a.startsWith('--selftest'));
 if (process.env.DECK_DATA_DIR) app.setPath('userData', path.resolve(process.env.DECK_DATA_DIR));
 if (!SELFTEST && !app.requestSingleInstanceLock()) app.exit(0);
 const HIDDEN = process.argv.includes('--hidden'); // aberto pelo Windows ao ligar: começa na bandeja
 
+const iconCache = new Map(); // looktype → data URL (veio da página do jogo)
 const GAME_URL = process.env.DECK_GAME_URL || 'https://pokeidle.io/app';
 const TOOLBAR = 44;
 const INJECT_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'game', 'inject.js'), 'utf8')
@@ -26,6 +28,7 @@ let panelOpen = false;
 let lastRects = {};
 let lives = null;
 let watch = null;
+let hunts = null;
 let premium = null; // MultiIdleVerse Premium (src/premium.js)
 let tray = null;
 let updater = null; // download da versão nova (src/updater.js); null quando rodando do código
@@ -327,6 +330,42 @@ const actions = {
     config.save();
   },
 
+  // ── hunts ──
+  hunts(only) {
+    return config.data.accounts.map((a) => {
+      const v = views.get(a.id);
+      const r = v && v.report && Date.now() - v.lastReport < 5000 && v.report.connected ? v.report : null;
+      const rows = hunts.summary(a.id);
+      const cur = (r && r.hunt) || null;
+      return { id: a.id, name: a.name, current: cur, rows, iconDbg: v && v.report && v.report.iconDbg ? { ...v.report.iconDbg, cache: iconCache.size } : null, advice: only === a.id && cur && v.est ? hunts.advise(rows, v.est, cur.pk && cur.pk.id, cur.pk && cur.pk.name) : null };
+    });
+  },
+
+  // «Ir caçar»: pede ao jogo da conta a mesma troca de hunt do mapa. O servidor decide; esperamos um pouco para dizer o que respondeu.
+  async huntGo(id, slug) {
+    const v = views.get(id);
+    if (!v || typeof slug !== 'string' || !/^[a-z0-9_-]{1,60}$/i.test(slug)) return { ok: false, why: 'conta ou hunt inválida' };
+    let r;
+    try { r = await v.view.webContents.executeJavaScript('window.__deckGame ? __deckGame.goHunt(' + JSON.stringify(slug) + ') : null'); } catch { r = null; }
+    if (!r) return { ok: false, why: 'o jogo desta conta ainda não carregou' };
+    if (!r.ok || r.already) return r;
+    for (let i = 0; i < 6; i++) {
+      await new Promise((res) => setTimeout(res, 500));
+      let a = null;
+      try { a = await v.view.webContents.executeJavaScript('window.__deckGame ? __deckGame.huntAnswer() : null'); } catch { a = null; }
+      if (a && a.slug === slug) return { ok: true, done: true };
+      if (a && a.refusal && a.refusal.at >= r.sentAt) return { ok: false, why: 'o jogo recusou: ' + a.refusal.text };
+    }
+    return { ok: true, done: false };
+  },
+
+  // Ícones das espécies (o deck só guarda o que a página do jogo desenhou); a tela pede os que faltam.
+  icons(keys) {
+    const out = {};
+    for (const k of Array.isArray(keys) ? keys.slice(0, 400) : []) if (iconCache.has(String(k))) out[k] = iconCache.get(String(k));
+    return out;
+  },
+
   // ── ganhos, avisos, bandeja ──
   gains() { return watch ? watch.report() : null; },
   setAlerts(a) {
@@ -562,12 +601,32 @@ function setupIpc() {
     const id = accountOf(e.sender);
     const v = id && views.get(id);
     if (!v || !r || typeof r !== 'object') return;
+    if (r.icons && typeof r.icons === 'object') {
+      for (const [k, url] of Object.entries(r.icons)) if (/^[0-9]{1,9}$/.test(k) && typeof url === 'string' && url.startsWith('data:image/png;base64,') && url.length < 20000) iconCache.set(k, url);
+      r.icons = null;
+    }
+    if (r.est) {
+      if (r.est.full || !v.est) v.est = r.est;
+      else { // só os números mudam; o resto da ficha da hunt já está guardado
+        const by = new Map(v.est.list.map((h) => [h.slug, h]));
+        for (const n of r.est.list) Object.assign(by.get(n.slug) || {}, n);
+        v.est = { ...v.est, at: r.est.at, level: r.est.level, simPk: r.est.simPk, model: r.est.model };
+      }
+      r.est = null;
+    }
     v.report = r;
     v.lastReport = Date.now();
+    // Conta ainda com o nome padrão ("Conta 4"): passa a se chamar como o personagem. Nome que você escolheu não é tocado.
+    if (typeof r.nick === 'string' && r.nick.trim()) {
+      const acc = find(id);
+      const nick = r.nick.trim().slice(0, 40);
+      if (acc && /^Conta \d+$/.test(acc.name) && !config.data.accounts.some((x) => x !== acc && x.name === nick)) { acc.name = nick; config.save(); }
+    }
     if (lives && r.official) lives.onOfficial(r.official);
     if (lives && r.linked) lives.onLinked(id, r.linked);
     if (lives) lives.onBonus(id, (r.connected && r.bonus) || null);
     if (watch) watch.onReport(id, r);
+    if (hunts) hunts.onReport(id, r);
   });
   ipcMain.on('game:event', (e, ev) => {
     const id = accountOf(e.sender);
@@ -648,6 +707,7 @@ function createWindow() {
     win = null;
     if (config) config.flush();
     if (watch) watch.flush();
+    if (hunts) hunts.flush();
     if (lives) lives.shutdown();
     app.quit();
   });
@@ -692,7 +752,8 @@ app.whenReady().then(() => {
   watch = require('./watch').create({ config, dataDir: app.getPath('userData'), views, accounts: () => config.data.accounts, nameOf, notify,
     forward: (title, body) => { if (config.data.webhook) sendWebhook(title, body); },
     reload: (id) => actions.reload(id), fast: !!process.env.DECK_FAST });
-  setInterval(() => watch.tick(), 5000);
+  hunts = huntsLib.create({ file: path.join(app.getPath('userData'), 'hunts.json') });
+  setInterval(() => { watch.tick(); hunts.flush(); }, 5000);
   // sem atualizador o deck funciona do mesmo jeito, só volta a oferecer o link
   try { updater = setupUpdater(); } catch (e) { console.error('atualização automática desligada:', e); }
   if (!SELFTEST || process.env.DECK_RELEASES) { setTimeout(() => checkUpdate(false), 15000); setInterval(() => checkUpdate(false), 6 * 3600 * 1000); }
@@ -738,7 +799,7 @@ app.whenReady().then(() => {
   if (SELFTEST) require('./selftest').run({ app, ui: () => uiView, win: () => win, actions, views, config, state, injectSource: INJECT_SOURCE, lives, watch, notifyLog, dialog, GAME_URL, mode: SELFTEST.split('=')[1] || 'game' });
 });
 
-app.on('window-all-closed', () => { if (config) config.flush(); if (watch) watch.flush(); app.quit(); });
+app.on('window-all-closed', () => { if (config) config.flush(); if (watch) watch.flush(); if (hunts) hunts.flush(); app.quit(); });
 // Abrir o deck de novo mostra a janela; "--quit" fecha o que está rodando (útil para atualizar).
 app.on('second-instance', (_e, argv) => { if (argv.includes('--quit')) quit(); else showWindow(); });
 

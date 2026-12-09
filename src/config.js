@@ -91,7 +91,7 @@ class Config {
     const l = this.data.lives;
     if (!l.accounts[id]) l.accounts[id] = { twitch: true, kick: true };
     if (!l.pinned[id]) l.pinned[id] = { twitch: [], kick: [] };
-    if (!l.autoRedeem[id]) l.autoRedeem[id] = { on: false, reward: 'xp', pack: 'max' };
+    if (!l.autoRedeem[id]) l.autoRedeem[id] = { on: false, reward: 'xp', pack: 'max', over: {} };
     return { sites: l.accounts[id], pinned: l.pinned[id], redeem: l.autoRedeem[id] };
   }
 }

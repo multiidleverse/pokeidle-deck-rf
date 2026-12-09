@@ -8,31 +8,35 @@
 </head>
 <body>
   <header id="bar">
-    <div class="brand"><span class="dot"></span>PokeIdle Deck</div>
-    <button id="add" class="primary" title="Nova conta">+ Nova conta</button>
-    <div class="seg" id="layouts">
+    <div class="brand"><span class="dot"></span><span class="brandname">PokeIdle Deck</span></div>
+    <button id="add" class="primary" title="Nova conta">+ Conta</button>
+    <div class="seg" id="layouts" title="Como as contas ficam na janela">
       <button data-layout="auto">Auto</button>
-      <button data-layout="cols">Lado a lado</button>
-      <button data-layout="rows">Empilhadas</button>
+      <button data-layout="cols" title="Lado a lado">Colunas</button>
+      <button data-layout="rows" title="Empilhadas">Linhas</button>
       <button data-layout="tabs">Abas</button>
     </div>
     <div class="sep"></div>
-    <button class="toggle" id="echo" title="O que você clica numa conta se repete nas outras">Eco</button>
-    <button class="toggle" id="ultra" title="Modo ULTRA Economia do próprio jogo">ULTRA</button>
-    <button class="toggle" id="motion" title="Desliga as animações que rodam sem parar">Menos animações</button>
+    <div class="grp" title="Painéis">
+      <button id="openLives">Lives</button>
+      <button id="openCentral" title="Saldos e pacotes de pontos das lives">Central</button>
+      <button id="openRestock">Recompra</button>
+      <button id="openHunts" title="O que cada hunt rendeu de verdade, por conta e pokémon">Hunts</button>
+      <button id="openGains" title="Ouro/h, XP/h, capturas e shinies, na sessão, no dia e nos dias anteriores">Ganhos</button>
+      <button id="openAlerts" title="Avisos do Windows, reconexão e bandeja">Avisos</button>
+    </div>
     <div class="sep"></div>
-    <button id="openRestock">Recompra</button>
-    <button id="openLives">Lives</button>
-    <button id="openCentral">Central</button>
-    <button id="openGains" title="Ouro/h, XP/h, capturas e shinies, na sessão, no dia e nos dias anteriores">Ganhos</button>
-    <button id="openAlerts" title="Avisos do Windows, reconexão e bandeja">Avisos</button>
-    <div class="sep"></div>
-    <button id="reloadAll" class="ghost" title="Recarregar todas as contas (Ctrl+F5)">⟳ Todas</button>
-    <button id="muteAll" class="ghost" title="Silenciar ou ligar o som de todas">🔇 Todas</button>
+    <div class="grp modes" title="Modos">
+      <button class="toggle" id="echo" title="Eco: o que você clica numa conta se repete nas outras">Eco</button>
+      <button class="toggle" id="ultra" title="Modo ULTRA: economia do próprio jogo">ULTRA</button>
+      <button class="toggle" id="motion" title="Calmo: desliga as animações que rodam sem parar">Calmo</button>
+    </div>
     <div class="grow"></div>
     <button id="update" class="primary" hidden title="Abre a página da versão nova no GitHub"></button>
     <div id="off"></div>
-    <button id="openRemoved" title="Contas removidas">⋯</button>
+    <button id="reloadAll" class="ghost icon" title="Recarregar todas as contas (Ctrl+F5)">⟳</button>
+    <button id="muteAll" class="ghost icon" title="Silenciar ou ligar o som de todas">🔇</button>
+    <button id="openRemoved" class="ghost icon" title="Contas removidas">⋯</button>
   </header>
   <nav id="tabs" hidden></nav>
   <main id="grid"></main>

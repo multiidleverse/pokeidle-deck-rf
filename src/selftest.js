@@ -233,6 +233,11 @@ async function watchChecks(ctx, check, a, b) {
   check('ganhos: 3 abates somam XP e ouro dos eventos', g && g.kills === 3 && g.xp === 300 && g.gold === 750, g);
   const today = (watch.report().accounts.find((x) => x.id === a) || {}).today;
   check('ganhos: o dia soma igual', today && today.kills === 3 && today.gold === 750, today);
+  const huntNow = (actions.hunts().find((x) => x.id === a) || {}).current;
+  const advice = await until(() => (actions.hunts(a).find((x) => x.id === a) || {}).advice, 90000, 1000);
+  check('hunts: a estimativa vem do módulo do jogo (import na página) e a hunt acima do nível fica de fora',
+    !!advice && advice.items.filter((i) => i.open).map((i) => i.slug).join() === 'caverna,floresta' && advice.items.find((i) => i.slug === 'caverna').estXp === 20000, advice);
+  check('hunts: a página informa a hunt atual e o pokémon ativo', !!huntNow && huntNow.slug === 'floresta' && huntNow.name === 'Floresta' && huntNow.pk.name === 'Charizard', huntNow);
 
   await emit(a, 'shiny');
   await until(() => told('Shiny à vista').length, 4000);

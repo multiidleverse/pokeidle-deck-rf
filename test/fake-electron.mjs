@@ -126,6 +126,7 @@ export function install({ dataDir, gameUrl }) {
       ipc.emit('game:boot', event);
       const boot = event.returnValue;
       if (!boot) return;
+      sandbox.__deckTestImport = async () => ({ analisarHunt: (h) => ({ xpPokemonH: h.nivel * 1000, xpTreinadorH: h.nivel * 1000, goldH: h.nivel * 100, killsH: 1000 }) });
       sandbox.__bridge = Object.fromEntries(['report', 'click', 'key', 'event'].map((k) => [k, (v) => {
         if (self.page !== page) return;
         ipc.emit(`game:${k}`, { sender: self }, v === undefined ? v : JSON.parse(JSON.stringify(v)));

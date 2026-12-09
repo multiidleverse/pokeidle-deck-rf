@@ -137,8 +137,35 @@ test('conta fora do jogo não mostra o bônus antigo', async () => {
   assert.equal(account(a).bonus, null);
 });
 
+test('hunts: mede a hunt atual com o pokémon ativo e o loot no NPC', async () => {
+  await el.act('reload', a); // o teste anterior derrubou a conta
+  await until(() => account(a).connected);
+  const who = Number(/(\d+)$/.exec(account(a).nick)[1]);
+  const mine = async () => (await el.act('hunts')).find((x) => x.id === a);
+  await until(async () => (await mine()).current);
+  await sleep(1500);
+  assert.equal(await emit(who, 'loot'), 200);
+  const row = await until(async () => { const m = await mine(); const r = m.rows[0]; return r && r.kills >= 1 && r; }, 10000);
+  assert.deepEqual([row.slug, row.name, row.level, row.pk, row.pkLevel], ['floresta', 'Floresta', 10, 'Charizard', 50]);
+  assert.equal(row.xpH, null, 'amostra curta não vira número');
+  const advice = await until(async () => (await el.act('hunts', a)).find((x) => x.id === a).advice, 10000);
+  assert.deepEqual(advice.items.filter((i) => i.open).map((i) => i.slug), ['caverna', 'floresta'], 'a montanha está acima do nível do treinador');
+  assert.equal(advice.items.find((i) => i.slug === 'caverna').estXp, 20000, 'estimativa vem do módulo do jogo');
+  assert.equal((await el.act('hunts', 'outra')).find((x) => x.id === a).advice, null, 'só a conta pedida recebe a lista');
+});
+
 test('pausar as lives aparece no estado e volta', async () => {
   const config = await el.act('lives', 'getConfig');
+  // A tela de lives mostra o que cada vaga toca agora: toda conta traz as vagas ao vivo dos dois sites.
+  for (const acc of config.accounts) {
+    assert.ok(Array.isArray(acc.live.twitch) && Array.isArray(acc.live.kick), 'vagas ao vivo por site');
+  }
+  // Exceções do resgate por plataforma e por canal: guarda só o que é válido.
+  const first = config.accounts[0];
+  await el.act('lives', 'setConfig', { ...config, accounts: [{ ...first, redeem: { ...first.redeem, on: true, over: { kick: { on: false }, 'twitch:Figg': { reward: 'shiny' }, 'twitch:figg': { reward: 'shiny', pack: 'min', lixo: 1 }, outro: { on: true } } } }] });
+  const over = (await el.act('lives', 'getConfig')).accounts[0].redeem.over;
+  assert.deepEqual(over, { kick: { on: false }, 'twitch:figg': { reward: 'shiny', pack: 'min' } });
+  await el.act('lives', 'setConfig', { ...config, accounts: [{ ...first, redeem: { ...first.redeem, on: false, over: {} } }] });
   await el.act('lives', 'setConfig', { ...config, on: true });
   await el.act('lives', 'pause', 60);
   assert.ok(account(a).lives.paused > Date.now() + 59 * 60 * 1000);
@@ -150,4 +177,35 @@ test('pausar as lives aparece no estado e volta', async () => {
 test('nada saiu para a internet', () => {
   assert.deepEqual(el.log.external, []);
   assert.deepEqual(el.log.fetched.filter((u) => !u.startsWith(origin) && !/github\.com|twitch\.tv|kick\.com/.test(u)), []);
+});
+
+test('conta com nome padrão passa a ter o nome do personagem; nome escolhido fica', async () => {
+  const c = await el.act('add');
+  assert.match(account(c).name, /^Conta \d+$/);
+  await until(() => /^treinador\d+$/.test(account(c).name), 15000);
+  assert.equal(account(a).name, 'Alfa');
+  await el.act('remove', c);
+});
+
+test('ícones das espécies: o deck guarda o que a página manda e entrega à tela; recusa o que não é PNG', async () => {
+  const wc = el.view(a);
+  el.ipc.emit('game:report', { sender: wc }, { connected: false, icons: { 12: 'data:image/png;base64,AAAA', 13: 'data:text/html;base64,AAAA', 'x': 'data:image/png;base64,AAAA' } });
+  const got = await el.act('icons', ['12', '13', 'x', '99']);
+  assert.deepEqual(got, { 12: 'data:image/png;base64,AAAA' });
+});
+
+test('Ir caçar: manda a troca de hunt do mapa só quando dá, e diz por que não dá', async () => {
+  await until(() => account(a).connected);
+  await sleep(300);
+  assert.equal((await el.act('huntGo', a, 'floresta')).already, true); // já está nela
+  const nivel = await el.act('huntGo', a, 'montanha'); // nv 30, a conta tem 25
+  assert.equal(nivel.ok, false);
+  assert.match(nivel.why, /nível 30/);
+  assert.equal((await el.act('huntGo', a, 'nao existe')).ok, false);
+  assert.equal((await el.act('huntGo', 'fantasma', 'caverna')).ok, false);
+  assert.equal(game.selects.length, 0, 'nada foi enviado nos casos recusados');
+  const ok = await el.act('huntGo', a, 'caverna');
+  assert.equal(ok.ok, true);
+  assert.equal(ok.done, true);
+  assert.deepEqual(game.selects.map((x) => x.slug), ['caverna']);
 });

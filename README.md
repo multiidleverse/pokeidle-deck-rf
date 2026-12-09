@@ -59,6 +59,9 @@ Instalador do Windows: `npm run dist` → `dist/PokeIdle Deck RF Setup <versão>
 - **Drops raros** (Boss Token, fragmentos, TM, tickets) contados e avisados; **aviso de preço de favorito**
   do Market vira aviso do Windows.
 - **Ganhos:** gráfico do ouro líquido por dia, drops raros do dia e exportar CSV. O selo do Prey abre o Prey.
+- **Hunts:** o botão mostra, por conta, o que cada hunt rendeu de verdade com o pokémon ativo (XP/h, líquido
+  com loot/h e abates/h), medido pelo deck nos últimos 14 dias e guardado só no PC (`hunts.json`). O "por hora"
+  só aparece a partir de 10 minutos de amostra. Não troca de hunt sozinho.
 - **Versão nova:** confere a última release no GitHub; o app instalado baixa sozinho e instala ao clicar em
   "Reiniciar para atualizar" ou ao sair.
 - **Primeiro acesso:** ao criar a conta, pergunta como você entra; para Google, mostra como trazer o login.
