@@ -396,7 +396,7 @@
   function pumpIcons() {
     if (!mods) return;
     for (const key of iconWanted) {
-      if (iconPending.size >= 8) return;
+      if (iconPending.size >= 16) return;
       if (iconUrl.has(key) || iconPending.has(key)) { iconWanted.delete(key); continue; }
       iconWanted.delete(key);
       makeIcon(key);

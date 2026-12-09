@@ -194,15 +194,20 @@ function renderGrid() {
       input.focus();
       input.select();
     } }, a.name);
+    // Duas faixas quando a célula é estreita: identificação e ferramentas em cima, avisos (badges) embaixo.
+    const stats = badgeStats(a);
     c.head.replaceChildren(...[
-      name,
-      a.nick ? h('span', { class: 'nick' }, a.nick) : null,
-      h('span', { class: 'stat gold', title: 'Ouro' }, '● ', fmt(a.gold)),
-      h('span', { class: 'stat', title: 'Tempo jogando nesta sessão' }, '⏱ ', dur(a.playing)),
-      ...badgeStats(a),
-      badgeRestock(a),
-      badgeBonus(a),
-      badgeLives(a),
+      h('span', { class: 'hmain' },
+        name,
+        a.nick ? h('span', { class: 'nick' }, a.nick) : null,
+        h('span', { class: 'stat gold', title: 'Ouro' }, '● ', fmt(a.gold)),
+        h('span', { class: 'stat', title: 'Tempo jogando nesta sessão' }, '⏱ ', dur(a.playing)),
+        ...stats.filter((x) => x.classList.contains('stat'))),
+      h('span', { class: 'hsub' },
+        ...stats.filter((x) => !x.classList.contains('stat')),
+        badgeRestock(a),
+        badgeBonus(a),
+        badgeLives(a)),
       h('span', { class: 'tools' },
         h('button', { class: 'ghost opt', title: 'Mover para a esquerda', disabled: idx === 0, onclick: () => act('move', a.id, -1) }, '◀'),
         h('button', { class: 'ghost opt', title: 'Mover para a direita', disabled: idx === S.accounts.length - 1, onclick: () => act('move', a.id, 1) }, '▶'),
@@ -1107,9 +1112,10 @@ const typeChip = (t, mult) => h('span', { class: 'tp', style: `background:${TYPE
 const multLabel = (m) => (m === 0 ? '×0' : m <= 0.25 ? '×¼' : m <= 0.5 ? '×½' : m >= 4 ? '×4' : '×2');
 
 const huntPrefs = { raw: false, aoe: false, day: '', metric: 'xp' }; // valem enquanto o deck está aberto
+const huntIcons = {}; // ícones já recebidos: reabrir o painel não começa do zero
 function openHunts() {
   openPanel('Hunts: onde caçar', (body) => {
-    const view = { id: null, q: '', onlyOpen: true, min: '', max: '', type: '', mode: 'do', col: 'xp', desc: true, sel: null, advice: null, adviceRaw: null, icons: {}, region: '', msg: '', ...huntPrefs };
+    const view = { id: null, q: '', onlyOpen: true, min: '', max: '', type: '', mode: 'do', col: 'xp', desc: true, sel: null, advice: null, adviceRaw: null, icons: { ...huntIcons }, region: '', msg: '', ...huntPrefs };
     // Estimativa do deck: com os boosts da conta (VIP, guilda, evento) ou crua, sem nenhum bônus. O medido sempre é com boosts.
     const estXp = (i) => (view.metric === 'gold' ? estGold(i) : view.raw && i.estXpRaw != null ? i.estXpRaw : i.estXp);
     const estXpTr = (i) => (view.raw && i.estXpTrRaw != null ? i.estXpTrRaw : i.estXpTr);
@@ -1154,11 +1160,19 @@ function openHunts() {
       const want = new Set();
       if (a && a.current && a.current.pk && a.current.pk.lt) want.add(a.current.pk.lt);
       for (const i of (view.advice && view.advice.items) || []) if (i.lt) want.add(i.lt);
+      // A lista inteira de hunts (não só as sugestões): cada linha mostra o ícone.
+      for (const r of ((a && a.rows) || [])) if (r && r.lt) want.add(String(r.lt));
+      for (const r of ((view.adviceRaw && view.adviceRaw.list) || [])) if (r && r.lt) want.add(String(r.lt));
       const miss = [...want].filter((k) => !view.icons[k]);
+      clearTimeout(iconTimer);
       if (!miss.length) return;
       const got = await act('icons', miss);
-      if (got && Object.keys(got).length) { Object.assign(view.icons, got); drawMe(); drawSugg(); drawList(); drawFicha(); }
+      if (got && Object.keys(got).length) { Object.assign(view.icons, got); Object.assign(huntIcons, got); drawMe(); drawSugg(); drawList(); drawFicha(); }
+      // O que ainda falta chega do jogo em até 1 s por relatório: confere de novo logo, sem esperar os 5 s da tela.
+      if (miss.some((k) => !view.icons[k]) && iconTries++ < 90) iconTimer = setTimeout(needIcons, 1000);
     };
+    let iconTimer = null;
+    let iconTries = 0;
     const refresh = async () => {
       const all = await act('hunts', view.id);
       if (!view.id) view.id = (all.find((a) => a.current) || all[0] || {}).id || null;

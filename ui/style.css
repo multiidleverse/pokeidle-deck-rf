@@ -28,6 +28,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 button:disabled { opacity: .45; cursor: default; }
 button.primary { background: var(--accent); color: #1a1205; border-color: var(--accent); font-weight: 600; }
 button.primary:hover { filter: brightness(1.08); }
+/* Botão de destaque da barra (Hunts): o mais importante do deck. */
+button.hero {
+  background: linear-gradient(180deg, #ffc15a, var(--accent) 55%, #d98a1f); color: #1a1205; border-color: #ffd48a;
+  font-weight: 800; letter-spacing: .06em; padding: 5px 16px; box-shadow: 0 0 0 0 rgba(240, 166, 58, .55), inset 0 1px 0 rgba(255, 255, 255, .45);
+  animation: hero-pulse 2.6s ease-out infinite;
+}
+button.hero:hover { background: linear-gradient(180deg, #ffd07a, #f5b24c 55%, #e29526); border-color: #ffe0a8; filter: none; }
+button.hero:active { transform: translateY(1px); }
+@keyframes hero-pulse { 0% { box-shadow: 0 0 0 0 rgba(240, 166, 58, .55), inset 0 1px 0 rgba(255, 255, 255, .45); } 70%, 100% { box-shadow: 0 0 0 9px rgba(240, 166, 58, 0), inset 0 1px 0 rgba(255, 255, 255, .45); } }
+@media (prefers-reduced-motion: reduce) { button.hero { animation: none; } }
 button.toggle.on { background: rgba(92, 200, 168, .16); border-color: var(--accent2); color: var(--accent2); }
 button.ghost { background: transparent; border-color: transparent; padding: 2px 6px; color: var(--dim); }
 button.ghost:hover { color: var(--text); background: var(--bg3); }
@@ -51,8 +61,15 @@ button.ghost:hover { color: var(--text); background: var(--bg3); }
 #grid { flex: 1; display: grid; gap: 4px; padding: 4px; min-height: 0; }
 .cell { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .cell.hidden { display: none; }
-.head { height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 9px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; }
+/* Cabeçalho da conta: faixa de cima (nome, ouro, tempo, ferramentas) e faixa de baixo (avisos); numa célula larga vira uma linha só. */
+.head { flex: none; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 3px; padding: 3px 4px 3px 9px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; }
 .head > * { flex: none; }
+.head .hmain { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; overflow: hidden; height: 24px; }
+.head .hmain > * { flex: none; }
+.head .hmain .nick { flex: 0 1 auto; }
+.head .hsub { order: 3; flex: 1 1 100%; display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.head .hsub:empty { display: none; }
+.head .tools { order: 2; }
 .head .badge { flex: 0 1 auto; min-width: 0; }
 .head .badge.keep { flex: none; }
 .head .name { font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; cursor: text; }
@@ -111,6 +128,11 @@ select { max-width: 100%; }
 /* Célula estreita: esconde mover e zoom (voltam ao ampliar a conta). */
 .cell { container-type: inline-size; }
 @container (max-width: 1100px) { .head .tools .opt { display: none; } }
+@container (min-width: 1000px) {
+  .head { flex-wrap: nowrap; height: 30px; padding-top: 0; padding-bottom: 0; }
+  .head .hmain { flex: none; height: auto; overflow: visible; }
+  .head .hsub { order: 1; flex: 1 1 0; }
+}
 
 /* Hunts: lista de áreas + ficha */
 .hl-accs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }

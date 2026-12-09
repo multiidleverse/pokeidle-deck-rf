@@ -15,6 +15,20 @@ if (!SELFTEST && !app.requestSingleInstanceLock()) app.exit(0);
 const HIDDEN = process.argv.includes('--hidden'); // aberto pelo Windows ao ligar: começa na bandeja
 
 const iconCache = new Map(); // looktype → data URL (veio da página do jogo)
+let iconDirty = false;
+let iconFile = null;
+// Os ícones ficam gravados no PC: na próxima abertura do deck já estão prontos, sem esperar a página do jogo desenhar de novo.
+function loadIcons() {
+  try {
+    const o = JSON.parse(fs.readFileSync(iconFile, 'utf8'));
+    for (const [k, url] of Object.entries(o)) if (/^[0-9]{1,9}$/.test(k) && typeof url === 'string' && url.startsWith('data:image/png;base64,') && url.length < 20000) iconCache.set(k, url);
+  } catch { /* primeira vez ou arquivo ruim: começa vazio */ }
+}
+function saveIcons() {
+  if (!iconDirty || !iconFile) return;
+  iconDirty = false;
+  try { fs.writeFileSync(iconFile + '.tmp', JSON.stringify(Object.fromEntries(iconCache))); fs.renameSync(iconFile + '.tmp', iconFile); } catch { iconDirty = true; }
+}
 const GAME_URL = process.env.DECK_GAME_URL || 'https://pokeidle.io/app';
 const TOOLBAR = 44;
 const INJECT_SOURCE = fs.readFileSync(path.join(__dirname, '..', 'game', 'inject.js'), 'utf8')
@@ -603,7 +617,7 @@ function setupIpc() {
     const v = id && views.get(id);
     if (!v || !r || typeof r !== 'object') return;
     if (r.icons && typeof r.icons === 'object') {
-      for (const [k, url] of Object.entries(r.icons)) if (/^[0-9]{1,9}$/.test(k) && typeof url === 'string' && url.startsWith('data:image/png;base64,') && url.length < 20000) iconCache.set(k, url);
+      for (const [k, url] of Object.entries(r.icons)) if (/^[0-9]{1,9}$/.test(k) && typeof url === 'string' && url.startsWith('data:image/png;base64,') && url.length < 20000 && iconCache.get(k) !== url) { iconCache.set(k, url); iconDirty = true; }
       r.icons = null;
     }
     if (r.est) {
@@ -737,7 +751,7 @@ function createTray() {
 }
 
 app.setAppUserModelId('rf.pokeidle.deck');
-app.on('before-quit', () => { quitting = true; });
+app.on('before-quit', () => { quitting = true; saveIcons(); });
 
 app.whenReady().then(() => {
   app.userAgentFallback = cleanUA(app.userAgentFallback);
@@ -754,7 +768,9 @@ app.whenReady().then(() => {
     forward: (title, body) => { if (config.data.webhook) sendWebhook(title, body); },
     reload: (id) => actions.reload(id), fast: !!process.env.DECK_FAST });
   hunts = huntsLib.create({ file: path.join(app.getPath('userData'), 'hunts.json') });
-  setInterval(() => { watch.tick(); hunts.flush(); }, 5000);
+  iconFile = path.join(app.getPath('userData'), 'icons.json');
+  loadIcons();
+  setInterval(() => { watch.tick(); hunts.flush(); saveIcons(); }, 5000);
   // sem atualizador o deck funciona do mesmo jeito, só volta a oferecer o link
   try { updater = setupUpdater(); } catch (e) { console.error('atualização automática desligada:', e); }
   if (!SELFTEST || process.env.DECK_RELEASES) { setTimeout(() => checkUpdate(false), 15000); setInterval(() => checkUpdate(false), 6 * 3600 * 1000); }
