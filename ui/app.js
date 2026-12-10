@@ -33,7 +33,13 @@ function h(tag, attrs, ...kids) {
 const act = (name, ...args) => window.deck.act(name, ...args);
 
 // ───────────────────────── barra ─────────────────────────
+// As contas desligadas (⏻) também ocupam vaga: o limite é de 4 no total.
+function limitMsg() {
+  const off = S.accounts.filter((a) => !a.enabled);
+  return 'Máximo de 4 contas.' + (off.length ? ` Você tem ${off.length} desligada${off.length > 1 ? 's' : ''} (${off.map((a) => a.name).join(', ')}): ligue no ⏻ para usar, ou remova no ✕ ao lado para liberar a vaga. As removidas ficam na lixeira do menu ⋯ e dá para restaurar.` : ' Remova uma no ✕ para liberar a vaga.');
+}
 $('#add').onclick = async () => {
+  if (S.accounts.length >= 4) { alert(limitMsg()); return; }
   const r = await act('add');
   if (typeof r !== 'string') return;
   if (r.startsWith('máximo')) alert(r); else openFirstAccess(r);
@@ -60,7 +66,8 @@ function renderBar() {
   $('#motion').classList.toggle('on', S.reduceMotion);
   $('#openLives').classList.toggle('on', S.livesOn);
   $('#openLives').classList.add('toggle');
-  $('#add').disabled = S.accounts.length >= 4;
+  $('#add').classList.toggle('full', S.accounts.length >= 4);
+  $('#add').title = S.accounts.length >= 4 ? 'Limite de 4 contas (as desligadas contam). Clique para ver como liberar vaga' : 'Nova conta';
   const on = S.accounts.filter((a) => a.enabled);
   const u = S.update && S.update.version ? S.update : null;
   $('#update').hidden = !u;
@@ -73,7 +80,9 @@ function renderBar() {
   $('#muteAll').textContent = on.length && on.every((a) => a.muted) ? '🔊' : '🔇';
   const off = $('#off');
   off.replaceChildren(...S.accounts.filter((a) => !a.enabled).map((a) =>
-    h('button', { class: 'ghost', title: 'Ligar esta conta', onclick: () => act('toggleEnabled', a.id) }, `⏻ ${a.name}`)));
+    h('span', { class: 'offacc' },
+      h('button', { class: 'ghost', title: 'Ligar esta conta', onclick: () => act('toggleEnabled', a.id) }, `⏻ ${a.name}`),
+      h('button', { class: 'ghost', title: 'Remover (dá para restaurar no ⋯)', onclick: () => { if (confirm(`Remover "${a.name}"? Dá para restaurar depois no menu ⋯.`)) act('remove', a.id); } }, '✕'))));
 }
 
 // ───────────────────────── grade ─────────────────────────

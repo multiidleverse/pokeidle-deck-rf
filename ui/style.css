@@ -221,3 +221,7 @@ tr.watching td:first-child { box-shadow: inset 3px 0 0 var(--accent2); }
 .go-here { color: #3fbf8f; font-weight: 700; font-size: 12px; white-space: nowrap; }
 tr.flash td { animation: hl-flash 2.5s ease-out; }
 @keyframes hl-flash { 0% { background: rgba(63,191,143,.45); } 100% { background: transparent; } }
+
+#add.full { opacity: .55; }
+.offacc { display: inline-flex; gap: 0; align-items: center; }
+.offacc button + button { padding-left: 6px; padding-right: 6px; color: var(--dim); }
