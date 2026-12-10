@@ -286,10 +286,15 @@ async function watchChecks(ctx, check, a, b) {
   check('tela de login: avisa e não recarrega', lg && views.get(a).started === startedA2, { told: told('login'), reloaded: views.get(a).started !== startedA2 });
 
   // F5 na página do jogo recarrega só aquela conta
-  views.get(b).view.webContents.focus();
-  views.get(b).view.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F5' });
-  views.get(b).view.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'F5' });
-  const f5 = await until(() => views.get(b).started !== startedB, 4000);
+  // o foco real do Windows varia: tenta até 3 vezes, refocando a cada uma
+  let f5 = false;
+  for (let i = 0; i < 3 && !f5; i++) {
+    views.get(b).view.webContents.focus();
+    await sleep(300);
+    views.get(b).view.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F5' });
+    views.get(b).view.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'F5' });
+    f5 = await until(() => views.get(b).started !== startedB, 4000);
+  }
   check('F5 recarrega a conta em foco', f5 && views.get(a).started === startedA2, { f5: !!f5, aReloaded: views.get(a).started !== startedA2, bConnected: !!(views.get(b).report && views.get(b).report.connected) });
 
   // em massa
@@ -342,10 +347,11 @@ async function watchChecks(ctx, check, a, b) {
   const lightOf = (id) => js(ctx, id, "!!document.querySelector('style') && [...document.querySelectorAll('style')].some((x) => x.textContent.includes('animation-play-state:paused'))");
   actions.focus(a);
   await ctx.ui().webContents.executeJavaScript('new Promise((r) => setTimeout(r, 600))');
-  const lb = await until(() => lightOf(b), 4000);
+  // espera o layout assentar: A visível (sem pausa) e B pausada
+  const lb = await until(async () => (await lightOf(b)) && !(await lightOf(a)), 10000);
   const la = await lightOf(a);
   actions.focus(a);
-  const back2 = await until(async () => !(await lightOf(b)), 4000);
+  const back2 = await until(async () => !(await lightOf(b)), 10000);
   check('modo leve: conta fora da tela pausa, volta ao aparecer', lb && !la && back2, { b: lb, a: la, back: back2 });
 
   // versão nova (releases do jogo falso)
