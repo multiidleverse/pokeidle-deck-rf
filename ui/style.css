@@ -19,6 +19,8 @@
 [hidden] { display: none !important; }
 body { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; user-select: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--accent); }
+a:hover { color: #ffc15a; }
 button {
   background: var(--bg3); border: 1px solid var(--line); border-radius: var(--r); padding: 5px 10px; cursor: pointer;
   white-space: nowrap;
