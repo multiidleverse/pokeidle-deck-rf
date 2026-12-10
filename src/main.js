@@ -330,6 +330,7 @@ const actions = {
   premiumForgetKey() { return premium.forgetKey(); },
   premiumSync(force) { return premium.sync(!!force); },
   premiumPage() { shell.openExternal('https://multiidleverse.github.io/premium/'); },
+  discordPage() { if (!SELFTEST) shell.openExternal('https://discord.gg/3dQADJpFtW'); },
 
   // ── em massa ──
   reloadAll() { for (const id of views.keys()) actions.reload(id); },

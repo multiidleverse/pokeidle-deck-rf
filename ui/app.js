@@ -302,6 +302,7 @@ const chk = (label, v, onchange) => h('label', { class: 'chk' }, h('input', { ty
 const premiumForm = { email: '', key: '', coupon: '', cp: null, msg: null, busy: false };
 const brl = (n) => 'R$ ' + Number(n).toFixed(2).replace('.', ',');
 const dateBR = (t) => new Date(t).toLocaleDateString('pt-BR');
+const discordLink = (txt) => h('a', { href: '#', onclick: (e) => { e.preventDefault(); act('discordPage'); } }, txt);
 function premiumBox(redraw) {
   const p = S.premium || {};
   const f = premiumForm;
@@ -339,6 +340,7 @@ function premiumBox(redraw) {
         p.dev ? null : h('button', { class: 'ghost', onclick: async () => { if (confirm('Sair do Premium neste PC? A vaga deste PC é liberada; a chave continua valendo.')) await run('premiumLogout'); } }, 'Sair deste PC')),
       p.key && !p.owner ? h('div', { class: 'muted' }, 'Chave da licença (use no 2º PC): ', h('code', { class: 'sel' }, p.key)) : null,
       p.waiting ? h('div', { class: 'muted' }, 'Pague o Pix na página do Mercado Pago. A validade nova aparece aqui sozinha.') : null,
+      h('div', { class: 'muted' }, 'Comunidade, novidades e recompensas: ', discordLink('Discord da MultiIdleVerse'), '.'),
       msg ? h('div', { class: 'warn' }, msg) : null);
   }
   return h('div', { class: 'box premium' },
@@ -359,6 +361,7 @@ function premiumBox(redraw) {
       inp('key', { type: 'text', placeholder: 'MIV-XXXX-XXXX-XXXX-XXXX', size: 28, onkeydown: (e) => { if (e.key === 'Enter') run('premiumActivate', f.key); } }),
       h('button', { disabled: f.busy, onclick: () => run('premiumActivate', f.key) }, 'Ativar neste PC')),
     h('div', { class: 'muted' }, 'A chave vale em 2 PCs. Guarde-a: é com ela que você ativa de novo. ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); act('premiumPage'); } }, 'Dúvidas e termos')),
+    h('div', { class: 'muted' }, 'Quer testar? Entre no ', discordLink('Discord da MultiIdleVerse'), ' e use /presente no canal #comandos: 7 dias de Premium, uma vez por pessoa (conta do Discord com 30+ dias; vagas diárias limitadas).'),
     msg ? h('div', { class: 'warn' }, msg) : null,
     devicesList);
 }
