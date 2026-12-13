@@ -49,6 +49,7 @@ export function install({ dataDir, gameUrl }) {
       getUserAgent: () => 'Teste Electron/1',
       setUserAgent() {},
       setPermissionRequestHandler() {},
+      setPermissionCheckHandler() {},
       webRequest: { onBeforeRequest() {}, onBeforeSendHeaders() {}, onHeadersReceived() {} },
       clearStorageData: async () => { jar.length = 0; storage.clear(); },
       fetch: localFetch,

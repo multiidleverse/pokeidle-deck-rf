@@ -28,8 +28,10 @@ async function fakeFetch(url, opts) {
   } } });
 }
 
+let windowsMade = 0;
 class FakeWindow {
   constructor() {
+    windowsMade++;
     this.webContents = {
       id: 1, setFrameRate() {}, setAudioMuted() {}, setWindowOpenHandler() {}, once() {}, loadURL: async () => {},
       executeJavaScript: (code) => vm.runInNewContext(code, { fetch: fakeFetch, crypto: globalThis.crypto, console }),
@@ -143,4 +145,25 @@ test('só quando o bônus estiver acabando, e a pausa', async () => {
   assert.equal(lives._debug.slots.size, 0);
   lives.action('pause', 0);
   assert.ok(lives.summary('a').twitch);
+});
+
+test('os players são reabertos de tempos em tempos e quando a memória do deck passa do limite', async () => {
+  const opts = { sites: { twitch: true, kick: false }, pinned: { twitch: [], kick: [] }, redeem: { on: false } };
+  const config = { data: { lives: { on: true, perSite: { twitch: 2, kick: 0 }, autoClaim: true, extras: { twitch: [], kick: [] } } }, livesFor: () => opts };
+  intervals.length = 0;
+  const lives = require('../src/lives.js').create({ config, partitionOf: (id) => id, accounts: () => [{ id: 'a', name: 'A', enabled: true }],
+    pushState() {}, alert() {} });
+  await flush();
+  lives.onOfficial({ twitch: [{ channel: 'um', live: true, active: true }, { channel: 'dois', live: true, active: true }], kick: [] });
+  const base = windowsMade;
+  assert.equal(lives.recycle(false), 0, 'recém-abertos: nada a reabrir');
+  now += 50 * 60 * 1000;
+  assert.equal(lives.recycle(false), 0, 'antes de 60 min: nada a reabrir');
+  now += 50 * 60 * 1000; // 100 min: passou do máximo (90)
+  assert.equal(lives.recycle(false), 2, 'depois de 90 min: reabre os dois');
+  assert.equal(windowsMade, base + 2);
+  assert.equal(lives.recycle(false), 0, 'recém-reabertos: nada a reabrir');
+  assert.equal(lives.recycle(true), 2, 'memória alta: reabre todos na hora');
+  assert.equal(windowsMade, base + 4);
+  assert.equal(lives._debug.slots.get('a').twitch[0].channel, 'um', 'o canal continua o mesmo');
 });

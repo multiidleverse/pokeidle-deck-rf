@@ -62,9 +62,25 @@ function prepareSession(id) {
   if (prepared.has(id)) return ses;
   prepared.add(id);
   ses.setUserAgent(cleanUA(ses.getUserAgent()));
-  ses.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'fullscreen', 'clipboard-sanitized-write', 'notifications'].includes(perm)));
+  ses.setPermissionRequestHandler((wc, perm, cb) => cb(['fullscreen', 'clipboard-sanitized-write', 'notifications'].includes(perm)));
+  ses.setPermissionCheckHandler((wc, perm) => perm !== 'media'); // sem câmera/microfone: nada no jogo ou nos players precisa, e o serviço de captura ocupava memória
   if (lives) lives.prepareSession(ses);
   return ses;
+}
+
+// ───────────────────────── memória ─────────────────────────
+const MEM_LIMIT_MB = Number(process.env.DECK_MEM_MB) || 4096;
+let memHigh = 0;
+function deckMemoryMB() {
+  try { return Math.round(app.getAppMetrics().reduce((sum, m) => sum + (m.memory.workingSetSize || 0), 0) / 1024); } catch { return 0; }
+}
+function memoryGuard() {
+  const mb = deckMemoryMB();
+  if (mb < MEM_LIMIT_MB) { memHigh = 0; return; }
+  memHigh++;
+  const n = lives ? lives.recycle(true) : 0;
+  if (n) watch.alert('memory', null, 'Memória do deck alta', `O deck usava ${(mb / 1024).toFixed(1)} GB; reabri ${n} player${n > 1 ? 's' : ''} de live para liberar.`);
+  else if (memHigh >= 3) watch.alert('memory', null, 'Memória do deck alta', `O deck usa ${(mb / 1024).toFixed(1)} GB e não há lives para reabrir. Feche e abra o deck para liberar.`);
 }
 
 // ───────────────────────── contas ─────────────────────────
@@ -782,6 +798,8 @@ app.whenReady().then(() => {
   syncViews();
   premium.sync();
   setInterval(pushState, 1000);
+  // Guarda de memória: se o conjunto do deck passar do limite, reabre os players de live (a causa dos travamentos de horas) e avisa.
+  if (!SELFTEST) setInterval(memoryGuard, 60 * 1000);
   // Diagnóstico: grava o estado (sem tokens nem cookies) em diag.json a cada 5 s.
   if (process.env.DECK_DIAG) {
     const file = path.join(app.getPath('userData'), 'diag.json');

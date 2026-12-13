@@ -18,6 +18,8 @@ const WORDS = REWARDS.map((r) => r.word);
 const LOGIN_URL = { twitch: 'https://www.twitch.tv/login', kick: 'https://kick.com/' };
 const FRESH = 5 * 60 * 1000;
 const WATCH_EVERY = 30 * 1000;
+const RECYCLE_MIN = 60 * 60 * 1000; // cada player é fechado e reaberto depois de 60 a 90 min: o vídeo da Twitch/Kick acumula memória
+const RECYCLE_SPREAD = 30 * 60 * 1000; // sorteio por player, para não reabrir todos juntos
 const POINTS_EVERY = 2 * 60 * 1000;
 const CHECK_EVERY = 2 * 60 * 1000;
 const RETRY_WAIT = 30 * 60 * 1000;
@@ -196,6 +198,8 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
           closeSlot(slot);
           Object.assign(slot, { channel: want.channel, why: want.why, playing: null, time: null, stalls: 0, retries: 0, reloads: 0 });
           slot.win = openPlayer(acc.id, site, want.channel, false);
+          slot.openedAt = Date.now();
+          slot.recycleAt = slot.openedAt + RECYCLE_MIN + Math.random() * RECYCLE_SPREAD;
           note(`${acc.name}: tocando ${want.channel} (${site}, ${want.why})`);
         }
       }
@@ -208,8 +212,31 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
     pushState();
   }
 
+  // Fecha e reabre o player (renderer novo = memória e GPU zeradas). Sem `all`, só os que já passaram da hora.
+  function recycle(all = false) {
+    const t = Date.now();
+    let n = 0;
+    for (const [id, mine] of slots) {
+      for (const site of SITES) {
+        for (const slot of mine[site]) {
+          if (!slot.channel || !slot.win || slot.win.isDestroyed()) continue;
+          if (!all && !(slot.recycleAt && t >= slot.recycleAt)) continue;
+          closeSlot(slot);
+          Object.assign(slot, { playing: null, time: null, stalls: 0, retries: 0 });
+          slot.win = openPlayer(id, site, slot.channel, false);
+          slot.openedAt = t;
+          slot.recycleAt = t + RECYCLE_MIN + Math.random() * RECYCLE_SPREAD;
+          n++;
+        }
+      }
+    }
+    if (n) note(`${n} player${n > 1 ? 's' : ''} reaberto${n > 1 ? 's' : ''} (${all ? 'memória alta' : 'limpeza periódica'})`);
+    return n;
+  }
+
   // ───────── vigia: o vídeo anda? ─────────
   async function watch() {
+    recycle(false);
     for (const [, mine] of slots) {
       for (const site of SITES) {
         for (const slot of mine[site]) {
@@ -601,7 +628,7 @@ function create({ config, partitionOf, accounts, pushState, alert = () => {} }) 
   }, 30000);
   refreshLogins().then(pushState);
 
-  return { prepareSession, onOfficial, onLinked, onBonus, sync, summary, action, shutdown, _debug: { slots, points, liveChannels, openPlayer, linked, pstate } };
+  return { prepareSession, onOfficial, onLinked, onBonus, sync, summary, action, shutdown, recycle, _debug: { slots, points, liveChannels, openPlayer, linked, pstate } };
 }
 
 function withTimeout(p, ms) {
