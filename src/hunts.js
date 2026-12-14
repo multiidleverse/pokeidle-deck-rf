@@ -3,11 +3,22 @@
 // entra, porque faz parte do rendimento). Fica só no PC, em hunts.json, por 14 dias.
 const fs = require('fs');
 
-const FIELDS = ['kills', 'xp', 'gold', 'loot', 'spent'];
+const FIELDS = ['kills', 'xp', 'gold', 'loot', 'spent', 'shinySeen', 'shinies'];
 const KEEP_DAYS = 14;
 const MIN_SAMPLE = 10 * 60 * 1000; // abaixo disto não mostra o "por hora": amostra curta engana
 const GAP = 5000;
 const dayKey = (t) => new Date(t).toLocaleDateString('sv-SE');
+const SHINY_RATE_MIN = 5; // abaixo disto o shiny é raro demais para virar taxa: mostra contagem e horas
+const hoursTxt = (ms) => (ms / 3600000).toFixed(1).replace('.', ',');
+// Shiny medido de uma hunt: só com amostra suficiente (msS = tempo medido COM a contagem de shiny; linhas antigas, de antes
+// desta contagem, não entram no tempo). Poucos shinies: "1 em 3,2 h"; a partir de 5, taxa por hora.
+function shinyInfo(seen, caps, ms) {
+  seen = Math.max(0, Number(seen) || 0); caps = Math.max(0, Number(caps) || 0); ms = Math.max(0, Number(ms) || 0);
+  if (ms < MIN_SAMPLE) return { seen, caps, ms, h: null, label: null, capLabel: null };
+  const h = seen >= SHINY_RATE_MIN ? (seen * 3600000) / ms : null;
+  const label = h != null ? `${h.toFixed(1).replace('.', ',')}/h` : `${seen} em ${hoursTxt(ms)} h`;
+  return { seen, caps, ms, h, label, capLabel: `${caps} em ${hoursTxt(ms)} h` };
+}
 const text = (v, max = 60) => String(v ?? '').slice(0, max);
 
 function create({ file, now = () => Date.now() }) {
@@ -34,13 +45,15 @@ function create({ file, now = () => Date.now() }) {
     if (!days[day]) days[day] = {};
     if (!days[day][key]) {
       days[day][key] = { id, slug: text(h.slug), name: text(h.name) || text(h.slug), level: Number(h.level) || null,
-        pkId: h.pk && h.pk.id != null ? text(h.pk.id, 20) : null, pk: text(h.pk && h.pk.name), pkLevel: null, ms: 0, ...Object.fromEntries(FIELDS.map((k) => [k, 0])), at: t };
+        pkId: h.pk && h.pk.id != null ? text(h.pk.id, 20) : null, pk: text(h.pk && h.pk.name), pkLevel: null, ms: 0, msS: 0, ...Object.fromEntries(FIELDS.map((k) => [k, 0])), at: t };
     }
     const row = days[day][key];
     row.ms += t - prev.at;
+    // Linhas gravadas antes do Shiny/h não têm estes campos; o tempo só conta se o relatório trouxe a contagem.
+    if (g.shinySeen != null) row.msS = (row.msS || 0) + (t - prev.at);
     row.pkLevel = Number(h.pk && h.pk.level) || row.pkLevel;
     row.at = t;
-    for (const k of FIELDS) row[k] += gains[k] - prev.gains[k];
+    for (const k of FIELDS) row[k] = (row[k] || 0) + gains[k] - prev.gains[k];
     dirty = true;
   }
 
@@ -50,9 +63,10 @@ function create({ file, now = () => Date.now() }) {
     for (const byKey of Object.values(days)) {
       for (const [key, d] of Object.entries(byKey)) {
         if (d.id !== id) continue;
-        const sum = rows.get(key) || { ...d, ms: 0, at: 0, ...Object.fromEntries(FIELDS.map((k) => [k, 0])) };
+        const sum = rows.get(key) || { ...d, ms: 0, msS: 0, at: 0, ...Object.fromEntries(FIELDS.map((k) => [k, 0])) };
         sum.ms += d.ms;
-        for (const k of FIELDS) sum[k] += d[k];
+        sum.msS += d.msS || 0;
+        for (const k of FIELDS) sum[k] = (sum[k] || 0) + (d[k] || 0);
         if (d.at >= sum.at) Object.assign(sum, { at: d.at, pkLevel: d.pkLevel, name: d.name, level: d.level });
         rows.set(key, sum);
       }
@@ -60,7 +74,7 @@ function create({ file, now = () => Date.now() }) {
     const rate = (v, ms) => (ms >= MIN_SAMPLE ? (v * 3600000) / ms : null);
     return [...rows.values()]
       .map((s) => ({ slug: s.slug, name: s.name, level: s.level, pkId: s.pkId ?? null, pk: s.pk, pkLevel: s.pkLevel, ms: s.ms, at: s.at, kills: s.kills,
-        killsH: rate(s.kills, s.ms), xpH: rate(s.xp, s.ms), netH: rate(s.gold + s.loot - s.spent, s.ms) }))
+        killsH: rate(s.kills, s.ms), xpH: rate(s.xp, s.ms), netH: rate(s.gold + s.loot - s.spent, s.ms), shiny: shinyInfo(s.shinySeen, s.shinies, s.msS) }))
       .sort((a, b) => (b.xpH ?? -1) - (a.xpH ?? -1) || b.ms - a.ms);
   }
 
@@ -81,7 +95,7 @@ function create({ file, now = () => Date.now() }) {
       return { slug: h.slug, name: h.name, level: h.level, lt: h.lt || null, region: h.region || null, area: h.area || null, types: h.types || [], species: h.species || [],
         weak: h.weak || [], resist: h.resist || [], open: !est.level || h.level <= est.level,
         estXp: h.xp, estXpTr: h.xpTr ?? null, estGold: h.gold, perKill: { xp: h.xpK ?? null, xpTr: h.xpTrK ?? null, gold: h.goldK ?? null, xpRaw: h.xpKRaw ?? null, xpTrRaw: h.xpTrKRaw ?? null, goldRaw: h.goldKRaw ?? null }, estXpRaw: h.xpRaw ?? null, estXpTrRaw: h.xpTrRaw ?? null, estGoldRaw: h.goldRaw ?? null, estKills: h.kills, ttk: h.ttk ?? null, risk: h.risk ?? null, sim: !!h.sim, ms: r ? r.ms : 0, kills: r ? r.kills : 0,
-        xpH: real ? real.xpH : null, netH: real ? real.netH : null, killsH: real ? real.killsH : null,
+        xpH: real ? real.xpH : null, netH: real ? real.netH : null, killsH: real ? real.killsH : null, shiny: r ? r.shiny : null,
         eff: real && h.kills > 0 ? real.killsH / h.kills : null, guess: !real && k ? Math.round(h.xp * k) : null };
     }).sort((a, b) => b.level - a.level || b.estXp - a.estXp);
     const measured = items.filter((i) => i.open && i.xpH != null);
@@ -110,4 +124,4 @@ function create({ file, now = () => Date.now() }) {
   return { onReport, summary, advise, flush };
 }
 
-module.exports = { create, MIN_SAMPLE };
+module.exports = { create, MIN_SAMPLE, shinyInfo };

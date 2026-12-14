@@ -1353,7 +1353,7 @@ function openHunts() {
       const a = cur();
       const head = (col, label) => h('th', { class: `hl-th${view.col === col ? ' on' : ''}`, title: 'Ordenar; clique de novo para inverter', onclick: () => { if (view.col === col) view.desc = !view.desc; else { view.col = col; view.desc = col !== 'name' && col !== 'type'; } drawList(); } }, label, view.col === col ? (view.desc ? ' ▼' : ' ▲') : '');
       list.replaceChildren(h('table', { class: 'gains hl-table' },
-        h('thead', {}, h('tr', {}, head('name', 'Área'), head('level', 'Nv'), head('type', 'Tipo'), head('xp', view.metric === 'gold' ? 'Ouro/h' : 'XP/h'), head('ttk', 'Mata em'), head('risk', 'Risco'), head('eff', 'Aprov.'), h('th', {}, ''))),
+        h('thead', {}, h('tr', {}, head('name', 'Área'), head('level', 'Nv'), head('type', 'Tipo'), head('xp', view.metric === 'gold' ? 'Ouro/h' : 'XP/h'), head('ttk', 'Mata em'), head('risk', 'Risco'), head('eff', 'Aprov.'), h('th', { title: 'Shiny vistos por hora, só medido pelo deck (não há estimativa)' }, 'Shiny'), h('th', {}, ''))),
         h('tbody', {}, rows.length ? rows.map((i) => h('tr', { class: `${view.flash === i.slug ? 'flash ' : ''}${i.slug === view.sel ? 'sel' : ''}${a && a.current && a.current.slug === i.slug ? ' here' : ''}${i.open ? '' : ' locked'}`, onclick: () => { view.sel = i.slug; drawList(); drawFicha(); } },
           h('td', { class: 'hl-area' }, icon(i.lt, 28), h('span', {}, i.name, a && a.current && a.current.slug === i.slug ? h('span', { class: 'hl-tag', title: 'Onde esta conta está caçando' }, 'aqui') : null,
             d.best && d.best.slug === i.slug ? h('span', { class: 'hl-tag ok', title: 'Melhor hunt medida com este pokémon' }, 'melhor') : null, d.next && d.next.slug === i.slug ? h('span', { class: 'hl-tag', title: 'Próxima para testar' }, 'testar') : null)),
@@ -1362,7 +1362,8 @@ function openHunts() {
           h('td', { title: i.sim ? 'tempo estimado do seu pokémon para derrotar um monstro' : '' }, i.sim ? ttkTxt(i.ttk) : '—'),
           h('td', { class: i.sim && i.risk >= 10 ? 'risk-hi' : '', title: i.sim ? 'chance aproximada de cair; só uma ordem de grandeza' : '' }, i.sim ? riskTxt(i.risk) : '—'),
           h('td', {}, pct(i.eff)),
-          h('td', {}, i.open && a ? goBtn(i, 'go-btn') : null))) : [h('tr', {}, h('td', { colspan: 8, class: 'muted' }, 'Nenhuma área passa nesses filtros.'))])));
+          h('td', { class: i.shiny && i.shiny.label ? '' : 'muted', title: i.shiny && i.shiny.label ? `Shinies vistos nesta hunt, medido pelo deck (${dur(i.shiny.ms)}); capturados: ${i.shiny.capLabel}` : 'Sem medição de shiny aqui (precisa de 10 min)' }, i.shiny && i.shiny.label ? `✨ ${i.shiny.label}` : '—'),
+          h('td', {}, i.open && a ? goBtn(i, 'go-btn') : null))) : [h('tr', {}, h('td', { colspan: 9, class: 'muted' }, 'Nenhuma área passa nesses filtros.'))])));
     };
     const drawFicha = () => {
       const d = view.advice;
@@ -1382,7 +1383,10 @@ function openHunts() {
         h('div', { class: 'ha-sec' }, 'Resiste a (×½ / ×¼ / ×0)'), chips(i.resist, true),
         h('div', { class: 'ha-sec' }, 'Medido pelo deck, com este pokémon'),
         i.xpH != null ? h('div', {}, line('XP / hora', short(i.xpH)), line('Líquido com loot / hora', short(i.netH)), line('Abates / hora', short(i.killsH)),
-          line('Aproveitamento', pct(i.eff)), line('Amostra', dur(i.ms)))
+          line('Aproveitamento', pct(i.eff)), line('Amostra', dur(i.ms)),
+          i.shiny && i.shiny.label ? line('✨ Shiny vistos', `${i.shiny.label}${i.shiny.h == null ? '' : ` (${i.shiny.seen} em ${dur(i.shiny.ms)})`}`) : null,
+          i.shiny && i.shiny.label ? line('✨ Shiny capturados', i.shiny.capLabel) : null,
+          i.shiny && i.shiny.label ? h('div', { class: 'ha-nota' }, 'Shiny só medido: contagem real durante a caça, sem estimativa. Poucos shinies dão taxa enganosa; por isso aparece "N em X h" até juntar 5.') : null)
           : h('div', { class: 'muted' }, i.ms > 0 ? `Só ${dur(i.ms)} medidos; precisa de 10 min.` : 'Ainda não caçou aqui com este pokémon.', i.guess != null ? ` Palpite: ~${short(i.guess)} de XP/h.` : ''),
         h('div', { class: 'ha-nota' }, i.sim ? 'Simulação do deck: o seu pokémon ativo contra os monstros da hunt, com os seus boosts. É estimativa; a medida real (10 min) manda.' : 'Estimativa do jogo com os seus boosts ativos. Ela só usa o nível da hunt e a quantidade de monstros, não sabe se o seu pokémon aguenta.'));
     };
