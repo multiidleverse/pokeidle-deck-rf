@@ -113,3 +113,56 @@ test('onde caçar: leva junto o XP cru (sem boosts) ao lado do com boosts', () =
   assert.equal(it.estXpRaw, 100);
   assert.equal(it.estGoldRaw, 10);
 });
+
+// ── Shiny/h só medido ──
+const { shinyInfo } = require('../src/hunts.js');
+
+test('shinyInfo: sem amostra de 10 min não mostra nada; poucos shinies viram contagem em horas; 5 ou mais viram taxa', () => {
+  assert.equal(shinyInfo(3, 1, 9 * MIN).label, null);
+  assert.equal(shinyInfo(0, 0, 0).label, null);
+  assert.equal(shinyInfo(0, 0, 2 * 3600000).label, '0 em 2,0 h');
+  const um = shinyInfo(1, 0, 3.2 * 3600000);
+  assert.deepEqual([um.label, um.h, um.capLabel], ['1 em 3,2 h', null, '0 em 3,2 h']);
+  const taxa = shinyInfo(6, 2, 3 * 3600000);
+  assert.deepEqual([taxa.label, taxa.h], ['2,0/h', 2]);
+});
+
+test('conta shinies vistos e capturados por hunt, só no tempo medido', () => {
+  const r = rig();
+  r.run(30 * 60, hunt('floresta'), { kills: 1 });
+  // sem os campos o tempo não entra no msS (relatório antigo)
+  const rows0 = r.hunts.summary('a');
+  assert.equal(rows0[0].shiny.label, null);
+  assert.equal(rows0[0].shiny.ms, 0);
+});
+
+test('shiny: soma entre relatórios, ignora a virada de hunt e o reset por recarga', () => {
+  let now = 1_800_000_000_000;
+  const hunts = create({ file: file(), now: () => now });
+  const send = (h, gains, page = 'p1') => { now += 1000; hunts.onReport('a', { connected: true, hunt: h, gains: { page, kills: 0, xp: 0, gold: 0, loot: 0, spent: 0, ...gains } }); };
+  for (let i = 0; i <= 3600; i++) send(hunt('floresta'), { shinySeen: i >= 1000 ? 1 : 0, shinies: i >= 2000 ? 1 : 0 });
+  for (let i = 0; i <= 1200; i++) send(hunt('caverna'), { shinySeen: 0, shinies: 0 });
+  const [fl, cv] = hunts.summary('a');
+  assert.equal(fl.slug, 'floresta');
+  assert.deepEqual([fl.shiny.seen, fl.shiny.caps], [1, 1]);
+  assert.equal(fl.shiny.label, '1 em 1,0 h');
+  assert.equal(cv.shiny.label, '0 em 0,3 h');
+  // recarga da página: contadores zeram e não geram valor negativo nem shiny falso
+  send(hunt('floresta'), { shinySeen: 0 }, 'p2');
+  send(hunt('floresta'), { shinySeen: 0 }, 'p2');
+  assert.equal(hunts.summary('a').find((x) => x.slug === 'floresta').shiny.seen, 1);
+});
+
+test('shiny: linha antiga (sem msS/shinySeen) no arquivo continua somando sem NaN', () => {
+  const f = file();
+  const day = new Date(1_800_000_000_000).toLocaleDateString('sv-SE');
+  fs.writeFileSync(f, JSON.stringify({ days: { [day]: { 'a|floresta|1': { id: 'a', slug: 'floresta', name: 'FLORESTA', level: 10, pkId: '1', pk: 'pk1', pkLevel: 5, ms: 3600000, kills: 10, xp: 10, gold: 0, loot: 0, spent: 0, at: 1 } } } }));
+  let now = 1_800_000_000_000;
+  const hunts = create({ file: f, now: () => now });
+  for (let i = 0; i < 700; i++) { now += 1000; hunts.onReport('a', { connected: true, hunt: hunt('floresta'), gains: { page: 'p', kills: 0, xp: 0, gold: 0, loot: 0, spent: 0, shinySeen: i >= 300 ? 1 : 0, shinies: 0 } }); }
+  const [row] = hunts.summary('a');
+  assert.ok(Number.isFinite(row.xpH) && Number.isFinite(row.shiny.seen));
+  assert.equal(row.shiny.seen, 1);
+  assert.equal(row.shiny.ms, 699 * 1000); // a hora antiga, sem contagem de shiny, não entra no denominador
+  assert.equal(row.ms, 3600000 + 699 * 1000);
+});
