@@ -622,6 +622,13 @@ const find = (id) => config.data.accounts.find((a) => a.id === id);
 
 // ───────────────────────── IPC ─────────────────────────
 function setupIpc() {
+  // Menu do sistema pedido pela interface (o ⋯ de cada conta): devolve o id escolhido ou null.
+  ipcMain.handle('deck:menu', (e, items) => new Promise((resolve) => {
+    if (!uiView || e.sender !== uiView.webContents || !Array.isArray(items)) return resolve(null);
+    const menu = Menu.buildFromTemplate(items.slice(0, 20).map((i) => (i.type === 'separator' ? { type: 'separator' }
+      : { label: String(i.label).slice(0, 80), enabled: i.enabled !== false, click: () => resolve(String(i.id)) })));
+    menu.popup({ window: win, callback: () => setTimeout(() => resolve(null), 200) });
+  }));
   ipcMain.on('game:boot', (e) => {
     const id = accountOf(e.sender);
     e.returnValue = id ? { source: INJECT_SOURCE, premium: premium ? premium.source() : null,

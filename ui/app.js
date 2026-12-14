@@ -125,23 +125,39 @@ function renderTabs() {
   S.focus ? h('button', { class: 'ghost', onclick: () => act('focus', S.focus) }, '⤡ ver todas') : null].filter(Boolean)); // um null aqui vira o texto "null" na tela
 }
 
-function badgeRestock(a) {
-  if (!a.connected) return h('span', { class: 'badge', onclick: () => openRestock(a.id) }, a.login ? 'na tela de login' : 'conectando…');
-  if (!a.restock.on) return h('span', { class: 'badge', onclick: () => openRestock(a.id), title: 'Recompra desligada' }, 'recompra off');
-  if (!(S.premium && S.premium.active)) return h('span', { class: 'badge warn', onclick: () => openRestock(a.id), title: 'A recompra automática é do MultiIdleVerse Premium' }, 'recompra: ⭐ Premium');
-  const last = a.restock.last ? a.restock.last.replace(/^\S+\s/, '') : 'vigiando o estoque';
-  return h('span', { class: `badge ${a.restock.paused ? 'warn' : 'ok'}`, title: a.restock.last || '', onclick: () => openRestock(a.id) }, `recompra: ${last}`);
-}
+// Texto em três tamanhos; o CSS mostra um só, conforme a largura da célula (largo, médio, estreito).
+const v3 = (l, m = l, s = m) => [h('span', { class: 'vl' }, l), h('span', { class: 'vm' }, m), h('span', { class: 'vs' }, s)];
 const hhmm = (t) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+// 185697 → "185,7 mil" (célula estreita: o número inteiro cortava)
+const compact = (n) => (n == null || Math.abs(n) < 1e4 || Math.abs(n) >= 1e6 ? short(n) : `${(n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil`);
+
+function badgeRestock(a) {
+  const chip = (cls, title, texts, click = () => openRestock(a.id)) => h('span', { class: `badge ${cls}`, title, onclick: click }, '↻ ', ...texts);
+  if (!a.connected) {
+    return a.login ? chip('warn', 'Na tela de login. Clique para importar a sessão', v3('na tela de login', 'fazer login', 'login'), () => openImport(a.id))
+      : chip('', 'Conectando…', v3('conectando…'));
+  }
+  if (!a.restock.on) return chip('', 'Recompra desligada', v3('recompra off', 'recompra off', 'off'));
+  if (!(S.premium && S.premium.active)) return chip('warn', 'A recompra automática é do MultiIdleVerse Premium', v3('recompra: ⭐ Premium', '⭐ Premium', '⭐'));
+  const line = a.restock.last || '';
+  const last = line ? line.replace(/^\S+\s/, '') : 'vigiando o estoque';
+  const at = /^\d\d:\d\d/.exec(line);
+  if (a.restock.paused) return chip('warn', line || 'Recompra parada', v3(`recompra parada: ${last}`, 'recompra parada', 'parada'));
+  return chip('ok', line || 'Recompra ligada, vigiando o estoque', v3(`recompra: ${last}`, at ? `recompra ok · ${at[0]}` : 'recompra ok', 'ok'));
+}
 function badgeBonus(a) {
   if (!a.bonus) return null;
+  const all = a.bonus.map((b) => `${b.label} ${b.left}`);
+  const more = all.length > 1 ? ` +${all.length - 1}` : '';
   return h('span', { class: 'badge ok', title: ['Bônus das lives ativos:', ...a.bonus.flatMap((b) => b.detail)].join('\n') },
-    `⚡ ${a.bonus.map((b) => `${b.label} ${b.left}`).join(' · ')}`);
+    '⚡ ', ...v3(all.join(' · '), all[0] + more, a.bonus[0].left + more));
 }
 function badgeLives(a) {
   if (!a.lives) return null;
-  if (a.lives.paused) return h('span', { class: 'badge warn', onclick: () => openLives() }, `▶ pausadas até ${hhmm(a.lives.paused)}`);
+  const chip = (cls, title, texts) => h('span', { class: `badge ${cls}`, title, onclick: () => openLives() }, '▶ ', ...texts);
+  if (a.lives.paused) return chip('warn', 'Lives pausadas', v3(`pausadas até ${hhmm(a.lives.paused)}`, `pausadas até ${hhmm(a.lives.paused)}`, 'pausa'));
   const parts = [];
+  const channels = [];
   const flags = [];
   const why = [];
   const missing = [];
@@ -152,19 +168,50 @@ function badgeLives(a) {
     if (s.wanted && !s.login) missing.push(name);
     if (s.stopped) { flags.push(`${tag} resgate parado`); why.push(`Resgate da ${name}: ${s.stopped}`); }
     if (s.slots.length) parts.push(`${tag} ${s.slots.map((x) => `${x.channel}${x.playing === false ? '⏸' : ''}`).join(', ')}`);
+    for (const x of s.slots) channels.push({ tag, name: `${x.channel}${x.playing === false ? '⏸' : ''}` });
   }
   const wanted = ['twitch', 'kick'].filter((site) => a.lives[site].wanted);
   const idle = wanted.length && wanted.every((site) => !a.lives[site].login);
   const text = idle ? 'não farma: sem login' : [...flags, ...parts].join(' · ') || 'sem lives no ar';
   const notes = [...why, ...missing.map((name) => `Sem login na ${name} nesta conta`)];
-  return h('span', { class: `badge ${why.length || idle ? 'warn' : parts.length ? 'ok' : ''}`, title: notes.join('\n') || text, onclick: () => openLives() }, `▶ ${text}`);
+  const n = channels.length;
+  const mid = idle ? 'sem login' : flags[0] || (n ? `${channels[0].tag} ${channels[0].name}${n > 1 ? ` +${n - 1}` : ''}` : 'sem lives');
+  const tiny = idle ? 'sem login' : flags.length ? 'resgate parado' : n ? `${n} live${n > 1 ? 's' : ''}` : 'sem lives';
+  return chip(why.length || idle ? 'warn' : parts.length ? 'ok' : '', [text, ...notes].join('\n'), v3(text, mid, tiny));
+}
+
+// Menu ⋯ da conta. É um menu do sistema: um menu em HTML ficaria atrás da tela do jogo.
+async function accountMenu(a, idx) {
+  const zoom = Math.round((a.zoom || 1) * 100);
+  const sep = { type: 'separator' };
+  const choice = await window.deck.menu([
+    { id: 'reload', label: 'Recarregar (F5)' },
+    { id: 'import', label: 'Importar sessão…' },
+    sep,
+    { id: 'zoomIn', label: 'Aumentar zoom' },
+    { id: 'zoomOut', label: 'Diminuir zoom' },
+    { id: 'zoomReset', label: `Zoom 100% (atual: ${zoom}%)`, enabled: zoom !== 100 },
+    sep,
+    { id: 'left', label: 'Mover para a esquerda', enabled: idx > 0 },
+    { id: 'right', label: 'Mover para a direita', enabled: idx < S.accounts.length - 1 },
+    sep,
+    { id: 'off', label: 'Desligar (fecha o jogo desta conta)' },
+    { id: 'remove', label: 'Remover…' },
+  ]);
+  const run = {
+    reload: () => act('reload', a.id), import: () => openImport(a.id),
+    zoomIn: () => act('zoom', a.id, 0.1), zoomOut: () => act('zoom', a.id, -0.1), zoomReset: () => act('zoom', a.id, 0),
+    left: () => act('move', a.id, -1), right: () => act('move', a.id, 1), off: () => act('toggleEnabled', a.id),
+    remove: () => { if (confirm(`Remover "${a.name}"? Dá para restaurar depois no menu ⋯.`)) act('remove', a.id); },
+  };
+  if (run[choice]) run[choice]();
 }
 
 function badgeStats(a) {
   const s = a.stats;
   if (!s) return [];
   const out = [];
-  if (s.goldH != null) out.push(h('span', { class: 'stat', title: `Nesta sessão: ${short(s.netH)} ouro/h líquido (${short(s.goldH)} bruto, menos pokébolas, poções e revives usados) · ${short(s.xpH)} XP/h · ${s.caps} capturas` }, '📈 ', short(s.netH), '/h'));
+  if (s.goldH != null) out.push(h('span', { class: 'stat net', title: `Nesta sessão: ${short(s.netH)} ouro/h líquido (${short(s.goldH)} bruto, menos pokébolas, poções e revives usados) · ${short(s.xpH)} XP/h · ${s.caps} capturas` }, '📈 ', short(s.netH), '/h'));
   if (s.idle) out.push(h('span', { class: 'badge bad keep', title: 'Sem abates há um tempo: confira o time, o Centro e as pokébolas' }, '⏸ parada'));
   if (s.low) out.push(h('span', { class: 'badge warn keep', title: 'Estoque abaixo do mínimo da recompra (desligada)', onclick: () => openRestock(a.id) }, '📦 baixo'));
   if (s.shinySeen || s.shinies) out.push(h('span', { class: 'badge ok keep', title: `Shinies nesta sessão: ${s.shinySeen} vistos, ${s.shinies} capturados`, onclick: () => openGains() }, `✨ ${s.shinies}/${s.shinySeen}`));
@@ -208,9 +255,9 @@ function renderGrid() {
     c.head.replaceChildren(...[
       h('span', { class: 'hmain' },
         name,
-        a.nick ? h('span', { class: 'nick' }, a.nick) : null,
-        h('span', { class: 'stat gold', title: 'Ouro' }, '● ', fmt(a.gold)),
-        h('span', { class: 'stat', title: 'Tempo jogando nesta sessão' }, '⏱ ', dur(a.playing)),
+        a.nick && a.nick !== a.name ? h('span', { class: 'nick' }, a.nick) : null,
+        h('span', { class: 'stat gold', title: `Ouro: ${fmt(a.gold)}` }, '● ', ...v3(fmt(a.gold), fmt(a.gold), compact(a.gold))),
+        h('span', { class: 'stat time', title: 'Tempo jogando nesta sessão' }, '⏱ ', dur(a.playing)),
         ...stats.filter((x) => x.classList.contains('stat'))),
       h('span', { class: 'hsub' },
         ...stats.filter((x) => !x.classList.contains('stat')),
@@ -218,17 +265,12 @@ function renderGrid() {
         badgeBonus(a),
         badgeLives(a)),
       h('span', { class: 'tools' },
-        h('button', { class: 'ghost opt', title: 'Mover para a esquerda', disabled: idx === 0, onclick: () => act('move', a.id, -1) }, '◀'),
-        h('button', { class: 'ghost opt', title: 'Mover para a direita', disabled: idx === S.accounts.length - 1, onclick: () => act('move', a.id, 1) }, '▶'),
-        h('button', { class: 'ghost opt', title: 'Diminuir zoom', onclick: () => act('zoom', a.id, -0.1) }, '−'),
-        h('button', { class: 'ghost opt', title: 'Zoom 100% (atual: ' + Math.round((a.zoom || 1) * 100) + '%)', onclick: () => act('zoom', a.id, 0) }, `${Math.round((a.zoom || 1) * 100)}%`),
-        h('button', { class: 'ghost opt', title: 'Aumentar zoom', onclick: () => act('zoom', a.id, 0.1) }, '+'),
+        h('button', { class: 'ghost wide', title: 'Diminuir zoom', onclick: () => act('zoom', a.id, -0.1) }, '−'),
+        h('button', { class: 'ghost wide', title: 'Aumentar zoom (atual: ' + Math.round((a.zoom || 1) * 100) + '%)', onclick: () => act('zoom', a.id, 0.1) }, '+'),
         h('button', { class: 'ghost', title: a.muted ? 'Ligar o som' : 'Silenciar', onclick: () => act('toggleMute', a.id) }, a.muted ? '🔇' : '🔊'),
         h('button', { class: 'ghost', title: S.focus === a.id ? 'Ver todas' : 'Ampliar', onclick: () => act('focus', a.id) }, S.focus === a.id ? '⤡' : '⤢'),
-        h('button', { class: 'ghost', title: 'Recarregar (F5 com o jogo da conta em foco)', onclick: () => act('reload', a.id) }, '⟳'),
-        h('button', { class: 'ghost', title: 'Importar sessão (login pelo Google no navegador normal)', onclick: () => openImport(a.id) }, '🔑'),
-        h('button', { class: 'ghost', title: 'Desligar (fecha o jogo desta conta)', onclick: () => act('toggleEnabled', a.id) }, '⏻'),
-        h('button', { class: 'ghost', title: 'Remover (dá para restaurar no ⋯)', onclick: () => { if (confirm(`Remover "${a.name}"? Dá para restaurar depois no menu ⋯.`)) act('remove', a.id); } }, '✕'),
+        h('button', { class: 'ghost mid', title: 'Recarregar (F5 com o jogo da conta em foco)', onclick: () => act('reload', a.id) }, '⟳'),
+        h('button', { class: 'ghost', title: 'Mais ações', onclick: () => accountMenu(a, idx) }, '⋯'),
       ),
     ].filter(Boolean));
     if (g.children[i] !== c.el) g.insertBefore(c.el, g.children[i] || null);
