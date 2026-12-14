@@ -70,14 +70,15 @@ function prepareSession(id) {
 
 // ───────────────────────── memória ─────────────────────────
 function deckMemoryMB() {
-  try { return Math.round(app.getAppMetrics().reduce((sum, m) => sum + (m.memory.workingSetSize || 0), 0) / 1024); } catch { return 0; }
+  try { return Math.round(app.getAppMetrics().reduce((sum, m) => sum + (m.memory.privateBytes || 0), 0) / 1024); } catch { return 0; }
 }
 const memoryGuard = require('./memguard').create({
   memoryMB: deckMemoryMB,
+  freeMB: () => Math.round(require('os').freemem() / 1048576),
   limit: Number(process.env.DECK_MEM_MB) || undefined,
   recycle: () => (lives ? lives.recycle(true) : 0),
-  warn: (mb, n) => watch.alert('memory', null, 'Memória do deck alta', n
-    ? `O deck usava ${(mb / 1024).toFixed(1)} GB; reabri ${n} player${n > 1 ? 's' : ''} de live para liberar.`
+  warn: (mb, n, why) => watch.alert('memory', null, 'Memória do deck alta', n
+    ? `O deck usava ${(mb / 1024).toFixed(1)} GB (${why}); reabri ${n} player${n > 1 ? 's' : ''} de live para liberar.`
     : `O deck usa ${(mb / 1024).toFixed(1)} GB e não há lives para reabrir. Feche e abra o deck para liberar.`),
 });
 
@@ -845,6 +846,7 @@ app.whenReady().then(() => {
           clicks: clickLog,
           alerts: notifyLog.map((n) => ({ ...n, at: new Date(n.at).toLocaleTimeString('pt-BR'), id: undefined })),
           echo: config.data.echo,
+          memguard: memoryGuard.info(),
         }, null, 2));
       } catch (e) { fs.writeFileSync(file, JSON.stringify({ error: String(e && e.stack) })); }
     }, 5000);
