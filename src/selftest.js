@@ -128,6 +128,9 @@ async function afterRestock(ctx, check, a, b) {
   actions.setEcho(true);
   const pos = await js(ctx, a, `(() => { const r = document.querySelector('#btn-count').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   const wc = views.get(a).view.webContents;
+  // o clique sintético usa pixels da view, não da página: o layout Auto abre em 70% de zoom
+  const zf = wc.getZoomFactor();
+  pos.x *= zf; pos.y *= zf;
   wc.focus();
   wc.sendInputEvent({ type: 'mouseDown', x: Math.round(pos.x), y: Math.round(pos.y), button: 'left', clickCount: 1 });
   wc.sendInputEvent({ type: 'mouseUp', x: Math.round(pos.x), y: Math.round(pos.y), button: 'left', clickCount: 1 });

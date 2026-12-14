@@ -209,3 +209,22 @@ test('Ir caçar: manda a troca de hunt do mapa só quando dá, e diz por que nã
   assert.equal(ok.done, true);
   assert.deepEqual(game.selects.map((x) => x.slug), ['caverna']);
 });
+
+test('layout Auto abre as contas em 70% de zoom; os outros layouts e a conta ampliada seguem o zoom normal', async () => {
+  const z = () => [el.view(a).zoom, el.view(b).zoom];
+  await el.act('layout', 'cols');
+  assert.deepEqual(z(), [1, 1]);
+  await el.act('layout', 'auto');
+  assert.deepEqual(z(), [0.7, 0.7]);
+  await el.act('zoom', a, 0.1);
+  assert.deepEqual(z(), [0.8, 0.7]);
+  await el.act('focus', a);
+  assert.equal(el.view(a).zoom, 1);
+  await el.act('focus', a);
+  await el.act('layout', 'rows');
+  assert.deepEqual(z(), [1, 1]);
+  await el.act('layout', 'auto');
+  assert.deepEqual(z(), [0.8, 0.7]);
+  await el.act('zoom', a, 0);
+  assert.deepEqual(z(), [0.7, 0.7]);
+});

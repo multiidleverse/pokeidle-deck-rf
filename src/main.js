@@ -108,9 +108,9 @@ function createView(acc) {
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  wc.on('did-finish-load', () => { entry.light = null; applyPageSettings(acc.id); applyLight(); });
+  wc.on('did-finish-load', () => { entry.light = null; applyZoom(acc.id); applyPageSettings(acc.id); applyLight(); });
   wc.on('render-process-gone', () => setTimeout(() => { if (views.has(acc.id)) wc.reload(); }, 3000));
-  wc.setZoomFactor(acc.zoom || 1);
+  wc.setZoomFactor(zoomOf(acc));
   wc.loadURL(GAME_URL);
   win.contentView.addChildView(view);
   view.setVisible(false);
@@ -142,8 +142,19 @@ function syncViews() {
   pushState();
 }
 
+// Zoom da conta: o layout Auto (grade) tem o próprio zoom, 70% de fábrica; os outros layouts e a conta ampliada usam o normal.
+const AUTO_ZOOM = 0.7;
+const autoGrid = () => config.data.layout === 'auto' && !config.data.focus;
+const zoomOf = (a) => (autoGrid() ? a.zoomAuto || AUTO_ZOOM : a.zoom || 1);
+function applyZoom(id) {
+  const v = views.get(id);
+  const a = v && find(id);
+  if (a) v.view.webContents.setZoomFactor(zoomOf(a));
+}
+
 function layoutViews() {
   for (const [id, v] of views) {
+    applyZoom(id);
     const r = lastRects[id];
     if (!r || panelOpen || r.w < 10 || r.h < 10) { v.view.setVisible(false); continue; }
     v.view.setBounds({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.w), height: Math.round(r.h) });
@@ -175,6 +186,7 @@ function state() {
       const fresh = v && Date.now() - v.lastReport < 5000;
       return {
         ...a,
+        zoomNow: zoomOf(a),
         running: !!v,
         nick: r && r.nick,
         gold: fresh && r ? r.gold : null,
@@ -275,16 +287,16 @@ const actions = {
   zoom(id, delta) {
     const a = find(id);
     if (!a) return;
-    a.zoom = delta === 0 ? 1 : Math.min(2, Math.max(0.5, Math.round(((a.zoom || 1) + delta) * 10) / 10));
+    const key = autoGrid() ? 'zoomAuto' : 'zoom';
+    a[key] = delta === 0 ? (autoGrid() ? AUTO_ZOOM : 1) : Math.min(2, Math.max(0.5, Math.round((zoomOf(a) + delta) * 10) / 10));
     config.save();
-    const v = views.get(id);
-    if (v) v.view.webContents.setZoomFactor(a.zoom);
+    applyZoom(id);
     pushState();
   },
   reload(id) { const v = views.get(id); if (v) { v.started = Date.now(); v.view.webContents.reload(); } },
   devtools(id) { const v = views.get(id); if (v) v.view.webContents.openDevTools({ mode: 'detach' }); },
-  focus(id) { config.data.focus = config.data.focus === id ? null : id; config.save(); pushState(); },
-  layout(mode) { if (['auto', 'cols', 'rows', 'tabs'].includes(mode)) { config.data.layout = mode; config.save(); pushState(); } },
+  focus(id) { config.data.focus = config.data.focus === id ? null : id; config.save(); for (const k of views.keys()) applyZoom(k); pushState(); },
+  layout(mode) { if (['auto', 'cols', 'rows', 'tabs'].includes(mode)) { config.data.layout = mode; config.save(); for (const k of views.keys()) applyZoom(k); pushState(); } },
   setUltra(on) {
     config.data.ultra = !!on;
     config.save();
@@ -464,7 +476,7 @@ const actions = {
       const v = views.get(a.id);
       if (!v) continue;
       v.view.webContents.setAudioMuted(a.muted);
-      v.view.webContents.setZoomFactor(a.zoom);
+      applyZoom(a.id);
       applyPageSettings(a.id);
     }
     const missing = [];

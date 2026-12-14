@@ -182,7 +182,8 @@ function badgeLives(a) {
 
 // Menu ⋯ da conta. É um menu do sistema: um menu em HTML ficaria atrás da tela do jogo.
 async function accountMenu(a, idx) {
-  const zoom = Math.round((a.zoom || 1) * 100);
+  const zoom = Math.round((a.zoomNow || 1) * 100);
+  const usual = S.layout === 'auto' && !S.focus ? 70 : 100; // o Auto abre em 70%
   const sep = { type: 'separator' };
   const choice = await window.deck.menu([
     { id: 'reload', label: 'Recarregar (F5)' },
@@ -190,7 +191,7 @@ async function accountMenu(a, idx) {
     sep,
     { id: 'zoomIn', label: 'Aumentar zoom' },
     { id: 'zoomOut', label: 'Diminuir zoom' },
-    { id: 'zoomReset', label: `Zoom 100% (atual: ${zoom}%)`, enabled: zoom !== 100 },
+    { id: 'zoomReset', label: `Zoom ${usual}% (atual: ${zoom}%)`, enabled: zoom !== usual },
     sep,
     { id: 'left', label: 'Mover para a esquerda', enabled: idx > 0 },
     { id: 'right', label: 'Mover para a direita', enabled: idx < S.accounts.length - 1 },
@@ -266,7 +267,7 @@ function renderGrid() {
         badgeLives(a)),
       h('span', { class: 'tools' },
         h('button', { class: 'ghost wide', title: 'Diminuir zoom', onclick: () => act('zoom', a.id, -0.1) }, '−'),
-        h('button', { class: 'ghost wide', title: 'Aumentar zoom (atual: ' + Math.round((a.zoom || 1) * 100) + '%)', onclick: () => act('zoom', a.id, 0.1) }, '+'),
+        h('button', { class: 'ghost wide', title: 'Aumentar zoom (atual: ' + Math.round((a.zoomNow || 1) * 100) + '%)', onclick: () => act('zoom', a.id, 0.1) }, '+'),
         h('button', { class: 'ghost', title: a.muted ? 'Ligar o som' : 'Silenciar', onclick: () => act('toggleMute', a.id) }, a.muted ? '🔇' : '🔊'),
         h('button', { class: 'ghost', title: S.focus === a.id ? 'Ver todas' : 'Ampliar', onclick: () => act('focus', a.id) }, S.focus === a.id ? '⤡' : '⤢'),
         h('button', { class: 'ghost mid', title: 'Recarregar (F5 com o jogo da conta em foco)', onclick: () => act('reload', a.id) }, '⟳'),
