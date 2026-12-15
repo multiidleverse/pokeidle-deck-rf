@@ -785,7 +785,9 @@ function createTray() {
   tray.on('right-click', () => tray.popUpContextMenu(menu()));
 }
 
-app.setAppUserModelId('rf.pokeidle.deck');
+// Rodando pelo código, o Electron cria o atalho "Electron" no Menu Iniciar com este id; se fosse o mesmo do app
+// instalado, o Windows mostraria o deck com o nome e o ícone do Electron.
+app.setAppUserModelId(app.isPackaged ? 'rf.pokeidle.deck' : 'rf.pokeidle.deck.dev');
 app.on('before-quit', () => { quitting = true; saveIcons(); });
 
 app.whenReady().then(() => {
